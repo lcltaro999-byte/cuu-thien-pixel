@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0b0d" />
+  <title>Cửu Thiên Pixel — ARPG Tu Tiên Đi Cảnh Màn Hình Ngang (ZELDA PHONE)</title>
+  <link rel="icon" href="./icon.png" />
+  <link rel="stylesheet" href="./fonts/fonts.css" />
+  <link rel="stylesheet" href="./css/style.css" />
+  <link rel="stylesheet" href="./css/tailwind.css" />
+</head>
+<body class="fixed inset-0 w-full h-full flex items-center justify-center bg-[#050507] overflow-hidden">
+
+  <!-- Nhắc xoay ngang điện thoại -->
+  <div id="portrait-notice" class="hidden fixed inset-0 z-50 bg-[#0b0b0d]/95 flex-col items-center justify-center p-6 text-center space-y-3">
+    <div class="text-4xl">📱↻</div>
+    <div class="text-lg font-extrabold text-[#f7e2a4]">Xoay Ngang Điện Thoại Để Điều Khiển</div>
+    <div class="text-xs text-[#d4d4d8] max-w-xs">Tay trái gạt Bàn Di Chuyển Pixel, giữa màn hình mở 6 Tính Năng Tu Tiên, tay phải bấm Combo Kiếm!</div>
+  </div>
+
+  <!-- Khung Màn Hình Ngang ARPG (Full-bleed tràn viền trên điện thoại, đóng khung 1280x620 trên màn máy tính lớn) -->
+  <div id="game-viewport" class="relative w-full h-full xl:max-w-[1280px] xl:max-h-[620px] overflow-hidden xl:border-2 xl:border-[#d4b06a]/70 bg-[#08080b] shadow-2xl">
+
+    <!-- Sân khấu Thế giới Đi Cảnh Hi-Bit 32-Bit Pixel HD-2D (480x222 @ 3x = 1440x666) -->
+    <canvas id="game-canvas" width="1440" height="666" class="w-full h-full object-cover block"></canvas>
+
+    <!-- Thông báo nổi ở giữa trên -->
+    <div id="toast-banner" class="opacity-0 transition-opacity duration-300 pointer-events-none absolute top-[66px] left-1/2 -translate-x-1/2 z-30 px-3.5 py-1 pixel-panel text-xs font-extrabold text-[#f7e2a4] whitespace-nowrap">
+      Chào mừng đạo hữu bước vào Cửu Thiên Pixel!
+    </div>
+
+    <!-- ==================== HÀNG TRÊN CÙNG (LƯỚI 3 CỘT ĐỐI XỨNG TUYỆT ĐỐI, KHÔNG TRÀN VIỀN) ==================== -->
+    <div class="safe-hud-top absolute top-2 z-20 pointer-events-none">
+
+      <!-- CỘT TRÁI TRÊN: Hồ sơ Nhân vật + Tài nguyên + Độ Kiếp -->
+      <div class="hud-top-left flex flex-col items-start gap-1 pointer-events-auto min-w-0">
+        <div class="flex items-center gap-1">
+          <!-- Thẻ Máu & Tu Vi Nhân Vật Gọn Sắc Nét -->
+          <button id="card-hero-profile" type="button" title="Mở Hồ sơ Nhân vật & Trang bị" class="pixel-panel px-1.5 py-1 flex items-center gap-1.5 w-[166px] md:w-[206px] text-left cursor-pointer hover:border-[#fff7d6]">
+            <div class="w-8 h-8 bg-[#1c1811] border-2 border-[#f7e2a4] flex items-center justify-center shrink-0">
+              <img data-picon="relic_z" alt="Z" class="w-5 h-5" />
+            </div>
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="flex items-center justify-between text-[10px] gap-1">
+                <span id="hud-realm" class="font-black text-[#f7e2a4] truncate">Phàm Nhân • Sơ Kỳ</span>
+                <span class="font-extrabold text-[#d4b06a] shrink-0">⚔<span id="hud-power">380</span></span>
+              </div>
+              <div class="relative w-full h-2.5 bg-[#1f1216] border border-[#7f1d1d] overflow-hidden">
+                <div id="hud-hp-bar" class="h-full bg-gradient-to-r from-[#059669] to-[#34d399]" style="width:100%"></div>
+                <div id="hud-hp-text" class="absolute inset-0 flex items-center justify-center text-[8px] font-black text-white">HP: 220/220</div>
+              </div>
+              <div class="relative w-full h-2.5 bg-[#1b1b24] border border-[#8a682d] overflow-hidden">
+                <div id="hud-exp-bar" class="h-full bg-gradient-to-r from-[#b88936] to-[#f7e2a4]" style="width:0%"></div>
+                <div id="hud-exp-text" class="absolute inset-0 flex items-center justify-center text-[8px] font-black text-white">Tu vi: 0/100</div>
+              </div>
+            </div>
+          </button>
+
+          <!-- Ô Tài Nguyên & Nút Độ Kiếp Gọn -->
+          <div class="flex flex-col gap-1 shrink-0">
+            <div class="pixel-panel px-1.5 py-0.5 flex items-center gap-1.5 text-[10px] whitespace-nowrap">
+              <span title="Linh Thạch">💎<b id="hud-stones" class="text-[#6ee7b7] ml-0.5">320</b></span>
+              <span title="Tiên Ngọc">✨<b id="hud-jade" class="text-[#f7e2a4] ml-0.5">160</b></span>
+              <span id="hud-path" class="hidden xl:inline font-extrabold text-[10px] pl-1 border-l border-[#8a682d]/60">Kiếm Tu</span>
+            </div>
+            <button id="btn-top-trib" type="button" class="pixel-btn-gold px-1.5 py-0.5 text-[10px] whitespace-nowrap">⚡ Độ Kiếp (0%)</button>
+          </div>
+        </div>
+
+        <!-- Nút Kỳ Ngộ Bất Ngờ (chỉ nổi lên khi gặp Tiên Duyên) -->
+        <button id="btn-encounter" type="button" class="hidden pixel-btn-gold px-2 py-1 text-[11px] pulse-gold">✨ Gặp Kỳ Ngộ Tiên Duyên!</button>
+      </div>
+
+      <!-- CỘT GIỮA TRÊN (LUÔN CĂN ĐÚNG TÂM 50% MÀN HÌNH): Bản Đồ Đang Đứng & Cổng Đi Săn -->
+      <div class="hud-top-center flex flex-col items-center gap-1 pointer-events-auto">
+        <div class="pixel-panel px-2 py-1 flex items-center gap-1.5">
+          <div class="text-left min-w-0">
+            <div id="zone-title" class="text-[10.5px] md:text-xs font-black text-[#f7e2a4] whitespace-nowrap">🏯 Động Phủ Thanh Vân</div>
+            <div id="zone-progress" class="hidden md:block text-[9.5px] text-[#cbd5e1] whitespace-nowrap">Dạo quanh hoặc bấm Đi Săn</div>
+          </div>
+          <button id="btn-open-maps" type="button" class="pixel-btn-gold px-2 py-1 text-[11px] whitespace-nowrap flex items-center gap-1 shrink-0">
+            <img data-picon="dungeon" alt="" class="w-3.5 h-3.5" /><span>ĐI SĂN</span>
+          </button>
+          <button id="btn-return-hub" type="button" class="hidden pixel-btn px-1.5 py-1 text-[11px] text-[#fda4af] whitespace-nowrap shrink-0">⬅ Phủ</button>
+        </div>
+        <!-- Dải Thẻ Cơ Duyên Roguelike đang kích hoạt -->
+        <div id="rogue-cards-strip" class="hidden flex flex-wrap justify-center gap-1 max-w-[260px]"></div>
+      </div>
+
+      <!-- CỘT PHẢI TRÊN (LUÔN NẰM TRỌN TRONG LỀ PHẢI): Tự Đánh • Nhiệm Vụ • Cài Đặt -->
+      <div class="hud-top-right flex items-center justify-end gap-1 pointer-events-auto">
+        <button id="btn-autopilot" type="button" class="pixel-btn px-1.5 py-1 text-[10.5px] whitespace-nowrap">🤖 Tự đánh: TẮT</button>
+
+        <button id="btn-quests-gift" type="button" title="Nhiệm vụ Đạo lộ & Nhập Giftcode" class="relative pixel-btn px-1.5 py-1 flex items-center gap-1 whitespace-nowrap">
+          <span id="dot-quest" class="hidden notif-dot"></span>
+          <img data-picon="quest_gift" alt="Nhiệm vụ" class="w-4 h-4 md:w-5 md:h-5" />
+          <span class="hidden lg:inline text-[10.5px]">Nhiệm Vụ</span>
+        </button>
+
+        <button id="btn-settings" type="button" title="Cài đặt Âm thanh & Tự động Cập nhật" class="relative pixel-btn px-1.5 py-1 flex items-center gap-1 whitespace-nowrap">
+          <img data-picon="gear_set" alt="Cài đặt" class="w-4 h-4 md:w-5 md:h-5" />
+          <span id="lbl-ver-badge" class="hidden lg:inline text-[10.5px] text-[#f7e2a4]">v1.0.0</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Nút Tương Tác Nổi Khi Đi Bộ Lại Gần Công Trình Trong Động Phủ -->
+    <button id="btn-interact" class="hidden absolute bottom-[72px] left-1/2 -translate-x-1/2 z-20 pixel-btn-gold px-4 py-1.5 text-xs pulse-gold">
+      👆 [E] Tương tác
+    </button>
+
+    <!-- ==================== TAY TRÁI: BÀN DI CHUYỂN D-PAD BÁT QUÁI PIXEL ==================== -->
+    <div class="safe-hud-left absolute bottom-2.5 z-20 flex flex-col items-center">
+      <div id="joystick-zone" class="pixel-dpad-zone">
+        <canvas id="dpad-canvas" width="120" height="120" class="w-full h-full block"></canvas>
+        <img id="joystick-knob" data-picon="joy_knob" alt="Núm gạt" class="pixel-dpad-knob" />
+      </div>
+    </div>
+
+    <!-- ==================== GIỮA ĐÁY: THANH DOCK 6 TÍNH NĂNG TU TIÊN TRỰC QUAN ==================== -->
+    <div id="bottom-dock-wrap" class="absolute bottom-2 z-20 flex items-end gap-1 pointer-events-auto">
+      <div id="bottom-feature-dock" class="pixel-panel p-1 flex items-center gap-1">
+        <!-- 1. Nhân Vật & Trang Bị -->
+        <button id="dock-hero" class="dock-tile">
+          <img data-picon="bag_z" alt="" class="w-6 h-6" />
+          <span class="text-[10.5px] font-extrabold text-[#f2efe6] leading-none">Nhân Vật</span>
+        </button>
+
+        <!-- 2. Kỹ Năng & Tâm Pháp -->
+        <button id="dock-skills" class="dock-tile">
+          <img data-picon="skill" alt="" class="w-6 h-6" />
+          <span class="text-[10.5px] font-extrabold text-[#f2efe6] leading-none">Kỹ Năng</span>
+        </button>
+
+        <!-- 3. Động Phủ (Dược Viên / Đan Lô / Rèn Khí) -->
+        <button id="dock-abode" class="dock-tile">
+          <span id="dot-abode" class="hidden notif-dot"></span>
+          <img data-picon="furnace" alt="" class="w-6 h-6" />
+          <span class="text-[10.5px] font-extrabold text-[#f2efe6] leading-none">Động Phủ</span>
+        </button>
+
+        <!-- 4. Đồng Hành (Đạo Lữ + Linh Thú) -->
+        <button id="dock-companion" class="dock-tile">
+          <img data-picon="companion" alt="" class="w-6 h-6" />
+          <span class="text-[10.5px] font-extrabold text-[#6ee7b7] leading-none">Đồng Hành</span>
+        </button>
+
+        <!-- 5. Lôi Đài 1v1 & Danh Hiệu -->
+        <button id="dock-duel" class="dock-tile">
+          <img data-picon="duel" alt="" class="w-6 h-6" />
+          <span class="text-[10.5px] font-extrabold text-[#fda4af] leading-none">Lôi Đài</span>
+        </button>
+
+        <!-- 6. Tông Môn -->
+        <button id="dock-sect" class="dock-tile">
+          <img data-picon="sect" alt="" class="w-6 h-6" />
+          <span class="text-[10.5px] font-extrabold text-[#f7e2a4] leading-none">Tông Môn</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== TAY PHẢI: CỤM NÚT KỸ NĂNG & TRẢM KIẾM PIXEL ==================== -->
+    <div class="safe-hud-right absolute bottom-2.5 z-20 w-[236px] h-[182px] pointer-events-none">
+
+      <!-- Chiêu 1: Vạn Kiếm Quy Tông [Phím 1] -->
+      <button id="btn-sk-1" type="button" title="Phím 1: Vạn Kiếm Quy Tông" class="arpg-skill-pixel pointer-events-auto absolute bottom-[6px] right-[166px] border-[#f7e2a4]">
+        <span class="pixel-key-tag">1</span>
+        <img data-picon="sk_sword_rain" alt="Vạn Kiếm" class="w-7 h-7" />
+        <span class="skill-mini-lbl text-[#f7e2a4]">Kiếm</span>
+        <div id="veil-sword_rain" class="pixel-cd-veil hidden"><span id="cd-sword_rain"></span></div>
+      </button>
+
+      <!-- Chiêu 2: Cửu Thiên Lôi Pháp [Phím 2] -->
+      <button id="btn-sk-2" type="button" title="Phím 2: Cửu Thiên Lôi Pháp" class="arpg-skill-pixel pointer-events-auto absolute bottom-[68px] right-[150px] border-[#c084fc]">
+        <span class="pixel-key-tag">2</span>
+        <img data-picon="sk_thunder" alt="Lôi Pháp" class="w-7 h-7" />
+        <span class="skill-mini-lbl text-[#e9d5ff]">Lôi</span>
+        <div id="veil-thunder_palm" class="pixel-cd-veil hidden"><span id="cd-thunder_palm"></span></div>
+      </button>
+
+      <!-- Chiêu 3: Thanh Liên Hồi Xuân [Phím 3] -->
+      <button id="btn-sk-3" type="button" title="Phím 3: Thanh Liên Hồi Xuân" class="arpg-skill-pixel pointer-events-auto absolute bottom-[116px] right-[94px] border-[#34d399]">
+        <span class="pixel-key-tag">3</span>
+        <img data-picon="sk_lotus_heal" alt="Hồi Xuân" class="w-7 h-7" />
+        <span class="skill-mini-lbl text-[#6ee7b7]">Hồi</span>
+        <div id="veil-lotus_heal" class="pixel-cd-veil hidden"><span id="cd-lotus_heal"></span></div>
+      </button>
+
+      <!-- Chiêu 4: Phần Thiên Hỏa Long [Phím 4] -->
+      <button id="btn-sk-4" type="button" title="Phím 4: Phần Thiên Hỏa Long" class="arpg-skill-pixel pointer-events-auto absolute bottom-[122px] right-[26px] border-[#fb7185]">
+        <span class="pixel-key-tag">4</span>
+        <img data-picon="sk_fire_dragon" alt="Hỏa Long" class="w-7 h-7" />
+        <span class="skill-mini-lbl text-[#fda4af]">Hỏa</span>
+        <div id="veil-crimson_flame" class="pixel-cd-veil hidden"><span id="cd-crimson_flame"></span></div>
+      </button>
+
+      <!-- Nút Ngự Kiếm Lướt Né Đòn [Phím K / Shift] -->
+      <button id="btn-dash" type="button" title="Phím K / Shift: Ngự Kiếm Lướt" class="arpg-skill-pixel pointer-events-auto absolute bottom-[6px] right-[100px] border-[#38bdf8]">
+        <span class="pixel-key-tag">K</span>
+        <img data-picon="dash_boot" alt="Lướt" class="w-7 h-7" />
+        <span class="skill-mini-lbl text-[#7dd3fc]">Lướt</span>
+        <div id="veil-dash" class="pixel-cd-veil hidden"><span id="cd-dash"></span></div>
+      </button>
+
+      <!-- Nút NỘ BIẾN HÌNH HÓA THẦN [Phím R] -->
+      <button id="btn-rage" type="button" title="Phím R: Bạo Phát Biến Hình Hóa Thần (10s)" class="arpg-skill-pixel pointer-events-auto absolute bottom-[64px] right-[90px] border-[#fb923c] bg-[#261409]">
+        <span class="pixel-key-tag">R</span>
+        <img data-picon="sk_rage" alt="Hóa Thần" class="w-7 h-7" />
+        <span class="skill-mini-lbl text-[#fdba74]">Nộ</span>
+        <div id="veil-rage" class="pixel-cd-veil"><span id="cd-rage">70%</span></div>
+      </button>
+
+      <!-- Nút Trảm Kiếm Combo 3 Đòn [Phím J / Space] -->
+      <button id="btn-atk" type="button" title="Phím J / Space: Trảm Kiếm Combo 3 Đòn" class="arpg-atk-pixel pointer-events-auto absolute bottom-[6px] right-[6px] flex flex-col items-center justify-center">
+        <span class="pixel-key-tag">J</span>
+        <img data-picon="atk_combo" alt="Trảm" class="w-10 h-10" />
+        <span class="text-[10px] font-black text-[#f7e2a4] tracking-wider leading-none mt-0.5">TRẢM</span>
+      </button>
+    </div>
+
+    <!-- ==================== MODAL CỬA SỔ TÍNH NĂNG PHÂN TAB TRỰC QUAN ==================== -->
+    <div id="modal-overlay" class="hidden absolute inset-0 z-40 bg-black/80 flex items-center justify-center p-2.5 sm:p-4">
+      <div class="pixel-panel w-full max-w-[830px] max-h-[92%] flex flex-col overflow-hidden">
+        <div class="flex items-center justify-between px-4 py-2 bg-[#181612] border-b-2 border-[#8a682d]">
+          <h2 id="modal-title" class="text-sm font-black text-[#f7e2a4] tracking-wide">TÍNH NĂNG</h2>
+          <button id="modal-close" class="pixel-btn px-2.5 py-0.5 text-xs text-[#fda4af]">✕ Đóng</button>
+        </div>
+        <div id="modal-body" class="p-3.5 overflow-y-auto custom-scroll flex-1"></div>
+      </div>
+    </div>
+
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>

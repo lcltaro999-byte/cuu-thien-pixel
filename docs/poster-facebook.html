@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Poster Facebook — Cửu Thiên Pixel (ZELDA PHONE)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800;900&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      margin: 0;
+      padding: 24px;
+      background: #07070a;
+      color: #f2efe6;
+      font-family: "Nunito", sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+    canvas {
+      width: min(92vw, 680px);
+      height: auto;
+      border: 2px solid #d4b06a;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85);
+    }
+    .bar {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      font-size: 14px;
+    }
+    button, a.dl {
+      background: linear-gradient(180deg, #f7e2a4 0%, #d4b06a 60%, #9c7735 100%);
+      color: #0b0b0d;
+      border: 2px solid #fff7d6;
+      padding: 8px 18px;
+      font-weight: 900;
+      border-radius: 6px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <span id="status-msg">Đang kết xuất Poster Ultra-HD (2160 × 2700 px)...</span>
+    <a id="download-link" class="dl" download="Cuu-Thien-Pixel-Facebook.png" href="#">⬇️ Tải Ảnh PNG (2160×2700)</a>
+  </div>
+  <!-- 1080 x 1350 logical @ 2x DPR = 2160 x 2700 px (Tỷ lệ 4:5 chuẩn Bảng tin Facebook) -->
+  <canvas id="poster" width="2160" height="2700"></canvas>
+
+  <script type="module">
+    import {
+      PAL, SPR_HERO_3_RUN, SPR_SLASH_ARC, SPR_SWORD_V, SPR_SWORD_H,
+      COMPANION_SPRITES, MONSTER_SPRITES, PET_SPRITES, PIXEL_ICONS
+    } from './js/sprites.js';
+
+    const canvas = document.getElementById('poster');
+    const ctx = canvas.getContext('2d');
+    const DPR = 2; // Vẽ trên hệ tọa độ 1080 x 1350, nhân 2x ra 2160 x 2700 cực nét
+
+    function loadImg(src) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = src;
+      });
+    }
+
+    function roundRectPath(c, x, y, w, h, r) {
+      c.beginPath();
+      c.moveTo(x + r, y);
+      c.arcTo(x + w, y, x + w, y + h, r);
+      c.arcTo(x + w, y + h, x, y + h, r);
+      c.arcTo(x, y + h, x, y, r);
+      c.arcTo(x, y, x + w, y, r);
+      c.closePath();
+    }
+
+    // Vẽ Ma trận Sprite Pixel Art tuyệt đối sắc cạnh (trên hệ tọa độ 1080x1350 đã setTransform DPR)
+    function drawPixelSprite(sprite, lx, ly, pixelSize, flipX = false) {
+      const h = sprite.length;
+      const maxW = sprite[0].length;
+      for (let r = 0; r < h; r++) {
+        const row = sprite[r];
+        for (let col = 0; col < row.length; col++) {
+          const color = PAL[row[col]];
+          if (!color) continue;
+          const dx = flipX ? (maxW - 1 - col) : col;
+          ctx.fillStyle = color;
+          ctx.fillRect(
+            Math.round((lx + dx * pixelSize) * 2) / 2,
+            Math.round((ly + r * pixelSize) * 2) / 2,
+            Math.ceil(pixelSize * 2) / 2,
+            Math.ceil(pixelSize * 2) / 2
+          );
+        }
+      }
+    }
+
+    // Vẽ khung thẻ Hắc Kim vát đinh tán Pixel
+    function drawPixelCard(x, y, w, h, fill = 'rgba(17, 17, 25, 0.95)', border = '#d4b06a', inner = '#2c2417') {
+      ctx.fillStyle = '#050508';
+      ctx.fillRect(x + 3, y + 4, w, h);
+
+      ctx.fillStyle = fill;
+      ctx.fillRect(x, y, w, h);
+
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+
+      if (inner) {
+        ctx.strokeStyle = inner;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x + 4, y + 4, w - 8, h - 8);
+      }
+
+      ctx.fillStyle = '#f7e2a4';
+      [[x + 6, y + 6], [x + w - 10, y + 6], [x + 6, y + h - 10], [x + w - 10, y + h - 10]].forEach(([rx, ry]) => {
+        ctx.fillRect(rx, ry, 4, 4);
+      });
+    }
+
+    // Tự động xuống dòng tiếng Việt chuẩn xác
+    function drawWrappedText(text, x, y, maxWidth, lineHeight, font, color) {
+      ctx.font = font;
+      ctx.fillStyle = color;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+
+      const words = text.split(' ');
+      let line = '';
+      let curY = y;
+      for (let i = 0; i < words.length; i++) {
+        const testLine = line ? (line + ' ' + words[i]) : words[i];
+        if (ctx.measureText(testLine).width > maxWidth && line) {
+          ctx.fillText(line, x, curY);
+          line = words[i];
+          curY += lineHeight;
+        } else {
+          line = testLine;
+        }
+      }
+      if (line) ctx.fillText(line, x, curY);
+    }
+
+    function drawDpadOnPoster(ox, oy, sizePx) {
+      const cell = sizePx / 40;
+      const p = (gx, gy, gw, gh, col) => {
+        ctx.fillStyle = col;
+        ctx.fillRect(ox + gx * cell, oy + gy * cell, gw * cell + 0.4, gh * cell + 0.4);
+      };
+      p(12, 1, 16, 38, '#060608'); p(1, 12, 38, 16, '#060608'); p(6, 5, 28, 30, '#060608');
+      p(12, 2, 16, 36, '#8a682d'); p(2, 12, 36, 16, '#8a682d'); p(7, 6, 26, 28, '#8a682d');
+      p(12, 3, 16, 34, '#13131b'); p(3, 12, 34, 16, '#13131b'); p(8, 7, 24, 26, '#13131b');
+      p(15, 4, 10, 32, '#1e1e2a'); p(4, 15, 32, 10, '#1e1e2a');
+      p(18, 7, 4, 3, '#d4b06a');
+      p(18, 30, 4, 3, '#d4b06a');
+      p(7, 18, 3, 4, '#d4b06a');
+      p(29, 17, 4, 6, '#fff9db');
+      drawPixelSprite(PIXEL_ICONS.joy_knob, ox + sizePx * 0.31, oy + sizePx * 0.31, (sizePx * 0.38) / 16);
+    }
+
+    async function buildPoster() {
+      await document.fonts.ready;
+      const logoImg = await loadImg('./assets/logo.png');
+
+      // ==================== 1. NỀN HẮC KIM HOÀNG GIA ZELDA PHONE ====================
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+      const bgGrad = ctx.createRadialGradient(540, 430, 60, 540, 620, 860);
+      bgGrad.addColorStop(0, '#221c12');
+      bgGrad.addColorStop(0.45, '#0e0e13');
+      bgGrad.addColorStop(1, '#060608');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, 1080, 1350);
+
+      // Lưới kỹ thuật vàng mờ 60px chuẩn ZELDA PHONE House Style
+      ctx.strokeStyle = 'rgba(212, 176, 106, 0.065)';
+      ctx.lineWidth = 1;
+      for (let gx = 0; gx <= 1080; gx += 60) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, 1350); ctx.stroke();
+      }
+      for (let gy = 0; gy <= 1350; gy += 60) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(1080, gy); ctx.stroke();
+      }
+
+      // Vòng Trận Pháp Bát Quái Hoàng Kim mờ phía sau Điện Thoại
+      ctx.strokeStyle = 'rgba(212, 176, 106, 0.14)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([14, 10]);
+      ctx.beginPath(); ctx.arc(540, 445, 340, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(540, 445, 290, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Khung viền đôi Hoàng Kim bao quanh toàn Poster
+      ctx.strokeStyle = '#d4b06a';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(20, 20, 1040, 1310);
+      ctx.strokeStyle = 'rgba(212, 176, 106, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(28, 28, 1024, 1294);
+
+      // Hoa văn góc cổ điển Tiên Hiệp ở 4 góc Poster
+      const corners = [[20, 20, 1, 1], [1060, 20, -1, 1], [20, 1330, 1, -1], [1060, 1330, -1, -1]];
+      ctx.fillStyle = '#f7e2a4';
+      corners.forEach(([cx, cy, sx, sy]) => {
+        ctx.fillRect(cx, cy, 26 * sx, 5 * sy);
+        ctx.fillRect(cx, cy, 5 * sx, 26 * sy);
+        ctx.fillRect(cx + 9 * sx, cy + 9 * sy, 10 * sx, 10 * sy);
+      });
+
+      // ==================== 2. HEADER: LOGO ZELDA PHONE & TÊN GAME ====================
+      if (logoImg) {
+        ctx.imageSmoothingEnabled = true;
+        const lw = 210;
+        const lh = (logoImg.height / logoImg.width) * lw;
+        ctx.drawImage(logoImg, 540 - lw / 2, 42, lw, lh);
+      }
+
+      // Huy hiệu dòng sản phẩm độc quyền (căn thoáng không chạm dấu chữ Ử)
+      roundRectPath(ctx, 275, 98, 530, 26, 13);
+      ctx.fillStyle = 'rgba(212, 176, 106, 0.14)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(247, 226, 164, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.font = '800 12.5px "Montserrat", "Nunito", sans-serif';
+      ctx.fillStyle = '#f7e2a4';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('GAME ĐỘC QUYỀN ZELDA PHONE  •  MIỄN PHÍ 100%  •  KHÔNG QUẢNG CÁO', 540, 111.5);
+
+      // TÊN GAME HERO: CỬU THIÊN PIXEL
+      ctx.font = '900 70px "Montserrat", "Nunito", sans-serif';
+      ctx.fillStyle = '#050507';
+      ctx.fillText('CỬU THIÊN PIXEL', 540, 187);
+      ctx.fillStyle = '#573f16';
+      ctx.fillText('CỬU THIÊN PIXEL', 540, 184);
+
+      const titleGrad = ctx.createLinearGradient(0, 146, 0, 212);
+      titleGrad.addColorStop(0, '#fffdf0');
+      titleGrad.addColorStop(0.38, '#f7e2a4');
+      titleGrad.addColorStop(0.75, '#d4b06a');
+      titleGrad.addColorStop(1, '#9e7632');
+      ctx.fillStyle = titleGrad;
+      ctx.fillText('CỬU THIÊN PIXEL', 540, 180);
+
+      // Phụ đề thể loại
+      ctx.font = '800 19.5px "Nunito", sans-serif';
+      ctx.fillStyle = '#f2efe6';
+      ctx.fillText('⚔  NHẬP VAI ĐI CẢNH MÀN HÌNH NGANG  •  TU TIÊN PIXEL ART 16-BIT  ⚔', 540, 229);
+
+      // ==================== 3. KHUNG ĐIỆN THOẠI CẦM NGANG CHIẾU GAME THẬT ====================
+      const px0 = 56, py0 = 252, pw = 968, ph = 442;
+
+      // Bóng đổ ánh vàng dưới thân máy
+      ctx.shadowColor = 'rgba(212, 176, 106, 0.32)';
+      ctx.shadowBlur = 32;
+      roundRectPath(ctx, px0, py0, pw, ph, 38);
+      const bezelGrad = ctx.createLinearGradient(px0, py0, px0 + pw, py0 + ph);
+      bezelGrad.addColorStop(0, '#f7e2a4');
+      bezelGrad.addColorStop(0.3, '#9a7535');
+      bezelGrad.addColorStop(0.7, '#d4b06a');
+      bezelGrad.addColorStop(1, '#6e511f');
+      ctx.fillStyle = bezelGrad;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Khung viền đen máy
+      roundRectPath(ctx, px0 + 4, py0 + 4, pw - 8, ph - 8, 34);
+      ctx.fillStyle = '#09090c';
+      ctx.fill();
+
+      // Vùng màn hình hiển thị trong điện thoại
+      const sx = px0 + 16, sy = py0 + 14, sw = pw - 32, sh = ph - 28;
+      ctx.save();
+      roundRectPath(ctx, sx, sy, sw, sh, 24);
+      ctx.clip();
+
+      // Bầu trời đêm Hư Không & Dãy núi Pixel bên trong màn hình điện thoại
+      const skyG = ctx.createLinearGradient(0, sy, 0, sy + sh);
+      skyG.addColorStop(0, '#10091c');
+      skyG.addColorStop(0.5, '#191129');
+      skyG.addColorStop(0.62, '#1f1630');
+      skyG.addColorStop(0.63, '#171520');
+      skyG.addColorStop(1, '#101017');
+      ctx.fillStyle = skyG;
+      ctx.fillRect(sx, sy, sw, sh);
+
+      // Dãy núi bậc thang Pixel xa xa
+      ctx.fillStyle = '#141320';
+      for (let m = 0; m < 8; m++) {
+        const mx = sx + m * 135;
+        for (let st = 0; st < 12; st++) {
+          ctx.fillRect(mx - st * 6, sy + 165 + st * 7, 74 + st * 12, 7);
+        }
+      }
+
+      // Trăng Hoàng Kim khắc Ấn Chữ [Z] trên trời
+      ctx.fillStyle = '#261f14';
+      ctx.fillRect(sx + 748, sy + 52, 46, 52);
+      ctx.fillRect(sx + 743, sy + 57, 56, 42);
+      ctx.fillStyle = '#d4b06a';
+      ctx.fillRect(sx + 761, sy + 68, 20, 3);
+      for (let z = 0; z < 5; z++) ctx.fillRect(sx + 776 - z * 3.5, sy + 71 + z * 3, 4, 3);
+      ctx.fillRect(sx + 761, sy + 86, 20, 3);
+
+      // Mặt đường đi cảnh 2.5D & Gạch đá cổ
+      ctx.fillStyle = '#d4b06a';
+      ctx.fillRect(sx, sy + 242, sw, 4);
+      ctx.fillStyle = '#242232';
+      for (let tx = sx + 20; tx < sx + sw; tx += 88) {
+        ctx.fillRect(tx, sy + 272, 46, 3);
+        ctx.fillRect(tx + 34, sy + 312, 46, 3);
+        ctx.fillRect(tx + 12, sy + 352, 46, 3);
+      }
+
+      // Vòng Đỏ Cảnh Báo Chiêu Boss trên mặt đất
+      ctx.fillStyle = 'rgba(225, 29, 72, 0.26)';
+      ctx.fillRect(sx + 270, sy + 298, 136, 30);
+      ctx.strokeStyle = '#fb7185';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(sx + 270, sy + 298, 136, 30);
+
+      // 3 Cột Lửa Hỏa Lưu Bộ sau cú Lướt của Nhân vật
+      [[195, 306], [232, 308], [268, 306]].forEach(([fx, fy]) => {
+        ctx.fillStyle = '#e11d48';
+        ctx.fillRect(sx + fx, sy + fy, 22, 8);
+        ctx.fillStyle = '#fb923c';
+        ctx.fillRect(sx + fx + 3, sy + fy - 22, 16, 24);
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(sx + fx + 6, sy + fy - 14, 10, 14);
+      });
+
+      // Hào quang Pháp Luân Lửa Hóa Thần sau lưng Nhân Vật Chính
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(sx + 294, sy + 188, 102, 104);
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.14)';
+      ctx.fillRect(sx + 294, sy + 188, 102, 104);
+
+      ctx.restore(); // Kết thúc clip nền màn hình trước khi vẽ Pixel Sprites ở tọa độ thực
+
+      ctx.imageSmoothingEnabled = false;
+
+      // Vẽ Đạo Lữ Bạch Tuyết Kiếm Tiên chạy hộ vệ bên trái
+      drawPixelSprite(COMPANION_SPRITES.ice_fairy, sx + 118, sy + 224, 4.2, false);
+      // Vẽ Thần Thú Hoàng Kim Kỳ Lân [Z] bay hộ chủ
+      drawPixelSprite(PET_SPRITES.z_qilin, sx + 228, sy + 182, 3.8, false);
+
+      // Vẽ Nhân Vật Chính Biến Hình HÓA THẦN CHÂN TIÊN [Z] đang lao tới vung Cự Kiếm!
+      drawPixelSprite(SPR_HERO_3_RUN, sx + 286, sy + 188, 5.2, false);
+      drawPixelSprite(SPR_SLASH_ARC, sx + 402, sy + 184, 5.8, false);
+
+      // 4 Thanh Phi Kiếm hộ thể xoay quanh
+      drawPixelSprite(SPR_SWORD_V, sx + 276, sy + 196, 2.8);
+      drawPixelSprite(SPR_SWORD_V, sx + 398, sy + 174, 2.8);
+
+      // 5 Luồng Hoàng Kim Cự Kiếm Quạt Ngang Màn Hình găm thẳng vào Hắc Long Ma Tôn!
+      [[475, 188], [508, 214], [525, 242], [506, 270], [472, 296]].forEach(([bx, by]) => {
+        drawPixelSprite(SPR_SWORD_H, sx + bx, sy + by, 3.4, false);
+      });
+
+      // Vẽ ĐẠI BOSS HẮC LONG MA TÔN Khổng Lồ bên phải
+      drawPixelSprite(MONSTER_SPRITES.dragon, sx + 592, sy + 158, 6.6, false);
+
+      // Vật phẩm Rương Pháp Bảo Hoàng Kim & Ngọc Linh Thạch văng trên đất
+      ctx.save();
+      // Rương Hoàng Kim
+      ctx.fillStyle = '#8a682d'; ctx.fillRect(sx + 528, sy + 318, 28, 20);
+      ctx.fillStyle = '#f7e2a4'; ctx.fillRect(sx + 530, sy + 320, 24, 9);
+      ctx.fillStyle = '#fff9db'; ctx.fillRect(sx + 539, sy + 324, 6, 6);
+      // Viên Linh Thạch Ngọc Bích
+      [[494, 326], [568, 330], [512, 338]].forEach(([gx, gy]) => {
+        ctx.fillStyle = '#10b981'; ctx.fillRect(sx + gx, sy + gy, 12, 12);
+        ctx.fillStyle = '#6ee7b7'; ctx.fillRect(sx + gx + 2, sy + gy + 2, 6, 6);
+      });
+
+      // Chữ Danh Hiệu Phát Sáng trên đầu Nhân Vật & Số Sát Thương Bạo Kích trên đầu Boss!
+      ctx.textAlign = 'center';
+      ctx.font = '900 13.5px "Nunito", sans-serif';
+      ctx.fillStyle = '#050507';
+      ctx.fillText('« ★ CHÍ TÔN HOÀNG KIM [Z] ★ »', sx + 347, sy + 169);
+      ctx.fillStyle = '#fde047';
+      ctx.fillText('« ★ CHÍ TÔN HOÀNG KIM [Z] ★ »', sx + 346, sy + 168);
+
+      ctx.font = '900 12px "Nunito", sans-serif';
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillText('❄ Bạch Tuyết Kiếm Tiên', sx + 150, sy + 214);
+
+      // Thanh Máu Đại Boss 5 Lớp & Chữ BẠO KÍCH
+      ctx.fillStyle = '#060608';
+      ctx.fillRect(sx + 602, sy + 132, 178, 13);
+      ctx.fillStyle = '#4c0519';
+      ctx.fillRect(sx + 604, sy + 134, 174, 9);
+      ctx.fillStyle = '#fb7185';
+      ctx.fillRect(sx + 604, sy + 134, 126, 9);
+      ctx.font = '900 13px "Nunito", sans-serif';
+      ctx.fillStyle = '#fecdd3';
+      ctx.fillText('🐉 HẮC LONG MA TÔN [Z] • x5 HP', sx + 691, sy + 121);
+
+      ctx.font = '900 22px "Montserrat", "Nunito", sans-serif';
+      ctx.fillStyle = '#050507';
+      ctx.fillText('💥 BẠO KÍCH -188,500!', sx + 592, sy + 155);
+      ctx.fillStyle = '#fde047';
+      ctx.fillText('💥 BẠO KÍCH -188,500!', sx + 590, sy + 153);
+
+      // Thanh HUD Mini Trên Cùng Bên Trong Điện Thoại
+      // Góc trái: Hồ sơ + Tài nguyên
+      ctx.fillStyle = 'rgba(13,13,19,0.92)';
+      ctx.strokeStyle = '#d4b06a';
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(sx + 14, sy + 12, 214, 46);
+      ctx.strokeRect(sx + 14, sy + 12, 214, 46);
+      ctx.textAlign = 'left';
+      ctx.font = '900 11.5px "Nunito", sans-serif';
+      ctx.fillStyle = '#f7e2a4';
+      ctx.fillText('Hóa Thần • Viên Mãn   ⚔ 1.28M', sx + 52, sy + 25);
+      ctx.fillStyle = '#10b981'; ctx.fillRect(sx + 52, sy + 32, 166, 7);
+      ctx.fillStyle = '#f7e2a4'; ctx.fillRect(sx + 52, sy + 43, 166, 7);
+
+      // Giữa trên: Tên Bí Cảnh & Dải Thẻ Cơ Duyên
+      ctx.fillStyle = 'rgba(13,13,19,0.92)';
+      ctx.fillRect(sx + 328, sy + 12, 260, 36);
+      ctx.strokeRect(sx + 328, sy + 12, 260, 36);
+      ctx.textAlign = 'center';
+      ctx.font = '900 12px "Nunito", sans-serif';
+      ctx.fillStyle = '#e9d5ff';
+      ctx.fillText('🌌 Hư Không Bí Cảnh • Phòng 10/10', sx + 458, sy + 26);
+      ctx.font = '700 10px "Nunito", sans-serif';
+      ctx.fillStyle = '#fde047';
+      ctx.fillText('✦ Phân Ảnh Kiếm x2  •  ✦ Hỏa Lưu Bộ  •  ✦ Lôi Kích', sx + 458, sy + 40);
+
+      // Phải trên: Tài nguyên
+      ctx.fillStyle = 'rgba(13,13,19,0.92)';
+      ctx.fillRect(sx + 698, sy + 12, 204, 30);
+      ctx.strokeRect(sx + 698, sy + 12, 204, 30);
+      ctx.font = '800 11.5px "Nunito", sans-serif';
+      ctx.fillStyle = '#6ee7b7';
+      ctx.fillText('💎 88.5K     ✨ 2,450     🎵 16-Bit', sx + 800, sy + 28);
+
+      // Giữa Đáy Màn Hình Điện Thoại: Thanh Dock 6 Tính Năng Trực Quan
+      const dockLabels = [
+        ['bag_z', 'Nhân Vật'], ['skill', 'Kỹ Năng'], ['furnace', 'Động Phủ'],
+        ['companion', 'Đồng Hành'], ['duel', 'Lôi Đài'], ['sect', 'Tông Môn']
+      ];
+      ctx.fillStyle = 'rgba(13,13,19,0.94)';
+      ctx.fillRect(sx + 292, sy + 344, 332, 50);
+      ctx.strokeRect(sx + 292, sy + 344, 332, 50);
+      ctx.restore();
+
+      dockLabels.forEach(([ic, lbl], idx) => {
+        const dx = sx + 298 + idx * 54;
+        const dy = sy + 349;
+        drawPixelSprite(PIXEL_ICONS[ic], dx + 15, dy + 3, 1.5);
+        ctx.font = '800 9.5px "Nunito", sans-serif';
+        ctx.fillStyle = '#f2efe6';
+        ctx.textAlign = 'center';
+        ctx.fillText(lbl, dx + 25, dy + 36);
+      });
+
+      // Góc Trái Dưới Điện Thoại: Bàn Di Chuyển D-Pad Bát Quái Pixel
+      drawDpadOnPoster(sx + 18, sy + 296, 98);
+      drawPixelSprite(PIXEL_ICONS.relic_z, sx + 20, sy + 19, 2.1);
+
+      // Góc Phải Dưới Điện Thoại: Cụm Nút Chém / Lướt / Nộ [R] / 4 Tuyệt Kỹ Pixel
+      const drawMiniActionTile = (tx, ty, sz, iconKey, borderCol, tag) => {
+        ctx.fillStyle = '#12121a';
+        ctx.fillRect(tx, ty, sz, sz);
+        ctx.strokeStyle = borderCol;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(tx, ty, sz, sz);
+        ctx.fillStyle = '#060608';
+        ctx.fillRect(tx, ty, 12, 11);
+        ctx.font = '900 8.5px "Nunito", sans-serif';
+        ctx.fillStyle = '#f7e2a4';
+        ctx.textAlign = 'center';
+        ctx.fillText(tag, tx + 6, ty + 8.5);
+        drawPixelSprite(PIXEL_ICONS[iconKey], tx + sz * 0.18, ty + sz * 0.18, (sz * 0.64) / 16);
+      };
+
+      drawMiniActionTile(sx + 736, sy + 350, 42, 'sk_sword_rain', '#f7e2a4', '1');
+      drawMiniActionTile(sx + 748, sy + 298, 42, 'sk_thunder', '#c084fc', '2');
+      drawMiniActionTile(sx + 792, sy + 260, 42, 'sk_lotus_heal', '#34d399', '3');
+      drawMiniActionTile(sx + 846, sy + 256, 42, 'sk_fire_dragon', '#fb7185', '4');
+      drawMiniActionTile(sx + 786, sy + 350, 42, 'dash_boot', '#38bdf8', 'K');
+      drawMiniActionTile(sx + 796, sy + 304, 42, 'sk_rage', '#fb923c', 'R');
+      drawMiniActionTile(sx + 838, sy + 330, 62, 'atk_combo', '#fff7d6', 'J');
+
+      // ==================== 4. TIÊU ĐỀ PHẦN 6 TÍNH NĂNG ĐẶC SẮC ====================
+      ctx.strokeStyle = 'rgba(212, 176, 106, 0.5)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(60, 725); ctx.lineTo(275, 725); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(805, 725); ctx.lineTo(1020, 725); ctx.stroke();
+
+      ctx.font = '900 22px "Montserrat", "Nunito", sans-serif';
+      ctx.fillStyle = '#f7e2a4';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('✦  6 TÍNH NĂNG ĐẶC SẮC TRONG CỬU THIÊN PIXEL  ✦', 540, 725);
+
+      // ==================== 5. LƯỚI 6 THẺ TÍNH NĂNG (2 CỘT x 3 HÀNG) ====================
+      const FEATURES = [
+        {
+          icon: 'atk_combo',
+          accent: '#f7e2a4',
+          title: '1. NHẬP VAI ĐI CẢNH ĐÃ TAY',
+          desc: 'Tự điều khiển Bàn D-Pad Bát Quái 8 hướng, chém Combo 3 đòn, Ngự Kiếm Lướt né vòng đỏ Boss & chạy nhặt Rương trên đất.'
+        },
+        {
+          icon: 'sk_rage',
+          accent: '#fb923c',
+          title: '2. NỘ [R] BIẾN HÌNH HÓA THẦN',
+          desc: 'Tích đầy Kiếm Ý bạo phát Kim Thân khổng lồ 10 giây, nhạc nền Chiptune 16-bit tăng tốc & mỗi nhát quạt 5 luồng Cự Kiếm.'
+        },
+        {
+          icon: 'roguelike',
+          accent: '#e9d5ff',
+          title: '3. HƯ KHÔNG CHỌN THẺ CƠ DUYÊN',
+          desc: 'Vượt 10 phòng Roguelike chọn 1-trong-3 Thần Thông mỗi ải: Lướt để lại cột lửa, Bạo kích giáng sét, Hút máu, Phân ảnh kiếm.'
+        },
+        {
+          icon: 'companion',
+          accent: '#38bdf8',
+          title: '4. ĐẠO LỮ HỢP KÍCH & THẦN THÚ',
+          desc: 'Kết duyên Kiếm Tiên, Đan Sư đi theo hồi máu, tung Hợp Kích Kỹ diện rộng & ấp lai tạo Thần Thú Hoàng Kim Kỳ Lân [Z].'
+        },
+        {
+          icon: 'duel',
+          accent: '#fda4af',
+          title: '5. LÔI ĐÀI 1V1 & ĐỘ THIÊN KIẾP',
+          desc: 'Tự tay chạy né 9 đạo Thiên Lôi đột phá 10 Đại Cảnh Giới; solo 6 Cao Thủ AI đoạt Danh Hiệu Phát Sáng treo trên đầu.'
+        },
+        {
+          icon: 'furnace',
+          accent: '#6ee7b7',
+          title: '6. ĐAN LÔ • THẦN KHÍ • TỰ CẬP NHẬT',
+          desc: 'Canh lửa luyện x2 Tiên Đan, đúc 6 ô Pháp Bảo +15 ấn chữ [Z], âm thanh 16-bit vui tai & tự động cập nhật ngay trong game.'
+        }
+      ];
+
+      FEATURES.forEach((ft, idx) => {
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        const cx = 56 + col * 498;
+        const cy = 754 + row * 158;
+        const cw = 470;
+        const ch = 142;
+
+        drawPixelCard(cx, cy, cw, ch, 'rgba(18, 18, 26, 0.96)', '#d4b06a', '#2b2316');
+
+        // Khung ổ ngọc bên trái chứa Icon Pixel 16x16 phóng 4x (64x64)
+        drawPixelCard(cx + 16, cy + 25, 92, 92, '#0b0b10', ft.accent, null);
+        const iconSpr = PIXEL_ICONS[ft.icon];
+        const iconDim = iconSpr[0].length;
+        const pScale = 64 / iconDim;
+        drawPixelSprite(iconSpr, cx + 16 + 14, cy + 25 + 14, pScale);
+
+        // Tiêu đề & Mô tả tính năng bên phải
+        ctx.font = '900 16px "Montserrat", "Nunito", sans-serif';
+        ctx.fillStyle = ft.accent;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(ft.title, cx + 122, cy + 20, 332);
+
+        drawWrappedText(
+          ft.desc,
+          cx + 122,
+          cy + 48,
+          332,
+          22,
+          '700 14.5px "Nunito", sans-serif',
+          '#e8e4da'
+        );
+      });
+
+      // ==================== 6. FOOTER: GIFTCODE TÂN THỦ & WEBSITE ZELDA PHONE ====================
+      drawPixelCard(56, 1236, 968, 68, '#17130c', '#f7e2a4', '#4a3919');
+      ctx.textBaseline = 'middle';
+
+      ctx.textAlign = 'left';
+      ctx.font = '900 18px "Nunito", sans-serif';
+      ctx.fillStyle = '#6ee7b7';
+      ctx.fillText('🎁 GIFTCODE TÂN THỦ:  ZELDAPHONE  •  CUUTHIEN999', 82, 1270);
+
+      ctx.textAlign = 'right';
+      ctx.font = '900 18px "Montserrat", "Nunito", sans-serif';
+      ctx.fillStyle = '#f7e2a4';
+      ctx.fillText('⚡ TẢI GAME TẠI: ZELDAPHONE.STORE', 998, 1270);
+
+      // Xuất dữ liệu PNG & Lưu tự động ra tệp Cuu-Thien-Pixel-Facebook.png
+      const dataUrl = canvas.toDataURL('image/png');
+      document.getElementById('download-link').href = dataUrl;
+
+      try {
+        const res = await fetch('/__save_poster', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dataUrl })
+        });
+        const j = await res.json();
+        if (j.ok) {
+          document.getElementById('status-msg').textContent = '✅ Đã lưu thành công Cuu-Thien-Pixel-Facebook.png (2160 × 2700 px)!';
+          window.__POSTER_SAVED = true;
+        }
+      } catch (e) {
+        document.getElementById('status-msg').textContent = 'Bấm nút Tải Ảnh PNG bên cạnh để lưu máy.';
+      }
+    }
+
+    buildPoster();
+  </script>
+</body>
+</html>

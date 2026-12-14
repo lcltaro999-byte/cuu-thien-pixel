@@ -1,0 +1,28 @@
+{
+  "apk": {
+    "code": 2,
+    "name": "1.0.1",
+    "url": "https://raw.githubusercontent.com/lcltaro999-byte/cuu-thien-pixel/main/Cuu-Thien-Pixel.apk",
+    "size": "5.3 MB",
+    "force": false,
+    "notes": [
+      "Căn chỉnh giao diện đối xứng tâm màn hình điện thoại xoay ngang, tự chừa đều lề tai thỏ camera 2 bên.",
+      "Sửa triệt để cụm 7 nút Kỹ năng góc phải dưới, tự động xoay hướng về quái gần nhất khi tung chiêu.",
+      "Thiết kế lại bảng Nhân Vật chuẩn RPG: Bệ nhân vật sống động 6 ô trang bị quanh người, Lưới túi đồ 6x6 & Mặc Nhanh Đồ Mạnh 1 chạm.",
+      "Đồ họa Hi-Bit 32-Bit & ánh sáng HD-2D cùng khóa xung nhịp 60Hz đằm mượt."
+    ]
+  },
+  "web": {
+    "version": "1.0.1",
+    "url": "https://raw.githubusercontent.com/lcltaro999-byte/cuu-thien-pixel/main/web/1.0.1.zip",
+    "minApk": 1,
+    "checksum": "062410f80a8c837e00e37242596fe48431671ab916631663bcd04b07e0aa14df",
+    "notes": [
+      "Căn chỉnh giao diện đối xứng tâm màn hình điện thoại xoay ngang, tự chừa đều lề tai thỏ camera 2 bên.",
+      "Sửa triệt để cụm 7 nút Kỹ năng góc phải dưới, tự động xoay hướng về quái gần nhất khi tung chiêu.",
+      "Thiết kế lại bảng Nhân Vật chuẩn RPG: Bệ nhân vật sống động 6 ô trang bị quanh người, Lưới túi đồ 6x6 & Mặc Nhanh Đồ Mạnh 1 chạm.",
+      "Đồ họa Hi-Bit 32-Bit & ánh sáng HD-2D cùng khóa xung nhịp 60Hz đằm mượt."
+    ],
+    "date": "2026-12-14"
+  }
+}

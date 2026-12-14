@@ -14,13 +14,22 @@
 
   <!-- Nhắc xoay ngang điện thoại -->
   <div id="portrait-notice" class="hidden fixed inset-0 z-50 bg-[#0b0b0d]/95 flex-col items-center justify-center p-6 text-center space-y-3">
-    <div class="text-4xl">📱↻</div>
+    <img src="./assets/game-logo.png" alt="Cửu Thiên Pixel" class="w-56 max-w-[78%] h-auto object-contain drop-shadow-lg" />
+    <div class="text-2xl">📱↻</div>
     <div class="text-lg font-extrabold text-[#f7e2a4]">Xoay Ngang Điện Thoại Để Điều Khiển</div>
     <div class="text-xs text-[#d4d4d8] max-w-xs">Tay trái gạt Bàn Di Chuyển Pixel, giữa màn hình mở 6 Tính Năng Tu Tiên, tay phải bấm Combo Kiếm!</div>
   </div>
 
   <!-- Khung Màn Hình Ngang ARPG (Full-bleed tràn viền trên điện thoại, đóng khung 1280x620 trên màn máy tính lớn) -->
   <div id="game-viewport" class="relative w-full h-full xl:max-w-[1280px] xl:max-h-[620px] overflow-hidden xl:border-2 xl:border-[#d4b06a]/70 bg-[#08080b] shadow-2xl">
+
+    <!-- Màn hình Khai Mở Tiên Giới với Logo Vạn Kiếm Pháp Luân [Z] mới (tự mờ đi sau 1.4s hoặc chạm 1 cái vào ngay) -->
+    <div id="intro-splash" class="absolute inset-0 z-40 bg-[#07080d]/92 flex flex-col items-center justify-center p-4 transition-opacity duration-500 cursor-pointer select-none">
+      <img src="./assets/game-logo.png" alt="Cửu Thiên Pixel" class="w-[290px] sm:w-[370px] max-h-[62%] object-contain" />
+      <div class="mt-2 px-3.5 py-1 pixel-panel text-[11px] sm:text-xs font-extrabold text-[#f7e2a4] tracking-wide">
+        ✦ ZELDA PHONE • CHẠM ĐỂ BƯỚC VÀO TIÊN GIỚI ✦
+      </div>
+    </div>
 
     <!-- Sân khấu Thế giới Đi Cảnh Hi-Bit 32-Bit Pixel HD-2D (480x222 @ 3x = 1440x666) -->
     <canvas id="game-canvas" width="1440" height="666" class="w-full h-full object-cover block"></canvas>
@@ -38,8 +47,8 @@
         <div class="flex items-center gap-1">
           <!-- Thẻ Máu & Tu Vi Nhân Vật Gọn Sắc Nét -->
           <button id="card-hero-profile" type="button" title="Mở Hồ sơ Nhân vật & Trang bị" class="pixel-panel px-1.5 py-1 flex items-center gap-1.5 w-[166px] md:w-[206px] text-left cursor-pointer hover:border-[#fff7d6]">
-            <div class="w-8 h-8 bg-[#1c1811] border-2 border-[#f7e2a4] flex items-center justify-center shrink-0">
-              <img data-picon="relic_z" alt="Z" class="w-5 h-5" />
+            <div class="w-8 h-8 bg-[#1c1811] border-2 border-[#f7e2a4] flex items-center justify-center shrink-0 overflow-hidden">
+              <img id="hud-hero-avatar" data-picon="relic_z" alt="Z" class="w-7 h-7 object-contain" />
             </div>
             <div class="min-w-0 flex-1 space-y-0.5">
               <div class="flex items-center justify-between text-[10px] gap-1">

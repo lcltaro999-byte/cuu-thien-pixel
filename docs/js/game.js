@@ -7,7 +7,7 @@ import {
   getPixelIconDataUrl, drawMatrix, drawPixelDpadBase
 } from './sprites.js';
 import {
-  HIBIT, initHiBitGraphics, drawHiBitEnvironment, drawAmbientWeatherMotes
+  HIBIT, initHiBitGraphics, loadGeminiPixelSprites, drawHiBitEnvironment, drawAmbientWeatherMotes
 } from './graphics.js';
 import { sfx } from './audio.js';
 import {
@@ -35,7 +35,8 @@ const LANE_MAX_Y = 204;
 const portraitCache = {};
 function getHiBitPortraitUrl(category, key) {
   initHiBitGraphics();
-  const cacheKey = `${category}:${key}`;
+  const ver = HIBIT.version || 1;
+  const cacheKey = `${ver}:${category}:${key}`;
   if (portraitCache[cacheKey]) return portraitCache[cacheKey];
   let pack = null;
   if (category === 'companion') pack = HIBIT.companions[key]?.[0];
@@ -43,6 +44,7 @@ function getHiBitPortraitUrl(category, key) {
   else if (category === 'rival') pack = HIBIT.rivals[key]?.[0];
   else if (category === 'monster') pack = HIBIT.monsters[key]?.[0];
   else if (category === 'hero') pack = HIBIT.heroes[key]?.[0];
+  else if (category === 'npc') pack = HIBIT.npcElder;
   if (!pack || !pack.right) return '';
   portraitCache[cacheKey] = pack.right.toDataURL('image/png');
   return portraitCache[cacheKey];
@@ -261,6 +263,7 @@ const companionActor = {
   y: 172,
   facing: 1,
   atkTimer: 0,
+  slashFxTimer: 0,
   healTimer: 240,
   coopSkillTimer: 420
 };
@@ -562,7 +565,7 @@ function spawnMonsterOnMap(spriteKey, name, hp, atk, stone, exp, dropTier, xPos,
     stunTimer: 0,
     slowTimer: 0,
     hurtTimer: 0,
-    scale: isBoss ? (spriteKey === 'dragon' ? 1.15 : 1.35) : (spriteKey === 'dragon' ? 0.88 : 1.0)
+    scale: isBoss ? (spriteKey === 'dragon' ? 1.08 : 1.28) : (spriteKey === 'dragon' ? 0.82 : 1.0)
   });
 }
 
@@ -625,16 +628,35 @@ function addRage(amount) {
   player.rage = Math.min(100, player.rage + amount * mul);
 }
 
-function spawnSlashArcVfx(x, y, facing, step, inRage) {
+function spawnSlashArcVfx(x, y, facing, step, inRage, extra = {}) {
+  const stg = getRealmInfo(state.levelIndex).major.spriteStage;
   vfxEffects.push({
     kind: 'slash_wave',
-    x: x + facing * (inRage ? 24 : 18),
-    y: y - 22,
+    x: x + facing * (extra.offsetX ?? (inRage ? 16 : 13)),
+    y: y - (extra.offsetY ?? 25),
+    groundY: y,
     facing,
-    step,
-    inRage,
+    step: step || 1,
+    inRage: Boolean(inRage),
+    stage: extra.stage || stg,
+    scaleMul: extra.scaleMul || 1.0,
+    customMain: extra.mainCol || null,
+    customWake: extra.wakeCol || null,
     age: 0,
-    maxAge: inRage ? 17 : 14
+    maxAge: inRage ? 16 : (step === 3 ? 16 : 13)
+  });
+}
+
+function spawnHitSlashSpark(x, y, facing = 1, isHeavy = false, color = '#fde047') {
+  vfxEffects.push({
+    kind: 'hit_slash_spark',
+    x,
+    y,
+    facing,
+    isHeavy,
+    color,
+    age: 0,
+    maxAge: isHeavy ? 11 : 8
   });
 }
 
@@ -735,16 +757,19 @@ function triggerBasicAttack() {
   player.comboResetTimer = 95;
   const baseCd = player.comboStep === 3 ? 32 : 23;
   player.atkCooldown = inRage ? Math.floor(baseCd * 0.68) : baseCd;
-  player.slashFxTimer = 14;
+  player.slashFxTimer = 16;
 
   player.x = Math.max(24, Math.min(currentZone.width - 24, player.x + player.facing * 5));
 
   const comboMul = player.comboStep === 1 ? 1.0 : (player.comboStep === 2 ? 1.25 : 1.75);
-  const reachX = inRage ? 108 : (player.comboStep === 3 ? 92 : 76);
-  const reachY = inRage ? 48 : (player.comboStep === 3 ? 40 : 30);
+  const reachX = inRage ? 108 : (player.comboStep === 3 ? 92 : 78);
+  const reachY = inRage ? 48 : (player.comboStep === 3 ? 40 : 32);
 
   sfx.playComboSlash(player.comboStep);
   spawnSlashArcVfx(player.x, player.y, player.facing, player.comboStep, inRage);
+  // Tia lửa kiếm khí văng theo đường chém
+  const sparkCol = inRage ? '#fde047' : (player.comboStep === 3 ? '#fb7185' : (st.realm.major.spriteStage === 2 ? '#34d399' : '#7dd3fc'));
+  spawnParticles(player.x + player.facing * 32, player.y - 24, player.comboStep === 3 ? 10 : 5, sparkCol);
   if (player.comboStep === 3 || inRage) triggerShake(5, inRage ? 2.6 : 1.8);
 
   for (const m of monsters) {
@@ -753,6 +778,7 @@ function triggerBasicAttack() {
     const hitX = (player.comboStep === 3 || inRage) ? Math.abs(m.x - player.x) <= reachX : (dx >= -16 && dx <= reachX);
     if (hitX && dy <= reachY) {
       applyDamageToMonster(m, st.atk * comboMul, st.critRate, player.facing * (player.comboStep === 3 ? 16 : 8));
+      spawnHitSlashSpark(m.x, m.y - 22, player.facing, player.comboStep === 3 || inRage, sparkCol);
       addRage(9);
     }
   }
@@ -1209,15 +1235,26 @@ function stepCompanionAI(st) {
       companionActor.y = Math.max(LANE_MIN_Y, Math.min(LANE_MAX_Y, companionActor.y + Math.sin(ang) * 0.8));
     }
 
-    // Đòn đánh thường của Đạo Lữ
+    // Đòn đánh thường của Đạo Lữ (kèm hoạt ảnh vung kiếm / trượng!)
+    if (companionActor.slashFxTimer > 0) companionActor.slashFxTimer--;
     companionActor.atkTimer++;
     if (companionActor.atkTimer >= 66) {
       companionActor.atkTimer = 0;
+      companionActor.slashFxTimer = 14;
       const dmg = Math.max(6, Math.floor(st.atk * comp.atkPct * scaleMul));
       if (comp.id === 'golden_monk' && target.d <= 54) {
+        spawnSlashArcVfx(companionActor.x, companionActor.y, companionActor.facing, 1, false, {
+          scaleMul: 0.72, mainCol: '#fde047', wakeCol: '#b45309', offsetY: 22
+        });
+        spawnHitSlashSpark(m.x, m.y - 20, companionActor.facing, false, '#fde047');
         spawnParticles(m.x, m.y - 12, 8, '#f7e2a4');
         applyDamageToMonster(m, dmg, st.critRate, companionActor.facing * 10);
       } else {
+        if (comp.id === 'ice_fairy') {
+          spawnSlashArcVfx(companionActor.x, companionActor.y, companionActor.facing, 2, false, {
+            scaleMul: 0.68, mainCol: '#7dd3fc', wakeCol: '#0284c7', offsetY: 22
+          });
+        }
         const ang = Math.atan2((m.y - 10) - (companionActor.y - 12), m.x - companionActor.x);
         projectiles.push({
           fromHero: true,
@@ -1509,12 +1546,20 @@ function stepWorld() {
         }
       }
 
-      // Cao Thủ bắn kiếm khí đỏ/tím về phía người chơi
+      // Cao Thủ bắn kiếm khí đỏ/tím về phía người chơi + vung kiếm chém cận chiến!
+      if (m.slashFxTimer > 0) m.slashFxTimer--;
       if (m.atkCooldown > 0) m.atkCooldown--;
       if (m.atkCooldown <= 0) {
         m.atkCooldown = 90;
-        if (dist <= 48) {
+        m.slashFxTimer = 15;
+        if (dist <= 52) {
           sfx.playComboSlash(2);
+          spawnSlashArcVfx(m.x, m.y, m.facing, 1, false, {
+            scaleMul: 0.88,
+            mainCol: m.spriteKey === 'rival_thunder' ? '#c084fc' : (m.spriteKey === 'rival_sovereign' ? '#fde047' : '#fb7185'),
+            wakeCol: m.spriteKey === 'rival_thunder' ? '#6b21a8' : (m.spriteKey === 'rival_sovereign' ? '#b45309' : '#9f1239')
+          });
+          spawnHitSlashSpark(player.x, player.y - 22, m.facing, true, '#fb7185');
           damagePlayer(m.atk, m.x);
         } else {
           sfx.playSword();
@@ -1743,6 +1788,83 @@ function pxLine(x0, y0, x1, y1, thick, col) {
   }
 }
 
+// Vẽ Lưỡi Kiếm Pixel 16-Bit sáng loáng quét trực tiếp theo góc vung kiếm
+function drawSwingingPixelBlade(cx0, cy0, facing, ang, len, ySquash, edgeCol, mainCol) {
+  const tipX = cx0 + facing * Math.cos(ang) * len;
+  const tipY = cy0 + Math.sin(ang) * ySquash * len;
+  const hiltX = cx0 + facing * Math.cos(ang) * 7;
+  const hiltY = cy0 + Math.sin(ang) * ySquash * 7;
+  // Viền năng lượng bao quanh thân kiếm
+  pxLine(hiltX, hiltY, tipX, tipY, 3, mainCol);
+  // Lõi lưỡi kiếm thép trắng / hoàng kim sắc bén
+  pxLine(hiltX, hiltY, tipX, tipY, 1.5, edgeCol);
+  // Chắn kiếm Hoàng Kim (Crossguard)
+  const perpAng = ang + Math.PI * 0.5;
+  const gx0 = hiltX + facing * Math.cos(perpAng) * 4;
+  const gy0 = hiltY + Math.sin(perpAng) * ySquash * 4;
+  const gx1 = hiltX - facing * Math.cos(perpAng) * 4;
+  const gy1 = hiltY - Math.sin(perpAng) * ySquash * 4;
+  pxLine(gx0, gy0, gx1, gy1, 2, '#d4b06a');
+}
+
+// Vẽ Vệt Kiếm Quang Bán Nguyệt 16-Bit Pixel Art đặc khối + Dither Caro cổ điển (0 khe hở!)
+function drawPixelCrescentSmear(cx0, cy0, facing, R, maxThick, ySquash, startAng, endAng, prog, edgeCol, mainCol, wakeCol, tiltY = 0) {
+  // Giai đoạn 0..0.38: Lưỡi kiếm quét cực nhanh mở rộng cung bán nguyệt; 0.38..1.0: Đuôi kiếm thu gọn & tan dần bằng dither pixel!
+  const sweepT = Math.min(1, prog / 0.38);
+  const fadeT = prog <= 0.38 ? 0 : (prog - 0.38) / 0.62;
+  const headAng = startAng + (endAng - startAng) * (1 - Math.pow(1 - sweepT, 2));
+  const tailAng = startAng + (endAng - startAng) * Math.pow(fadeT, 1.15) * 0.78;
+
+  const minA = Math.min(tailAng, headAng);
+  const maxA = Math.max(tailAng, headAng);
+  const spanA = Math.max(0.08, maxA - minA);
+  const curThick = maxThick * (1 - fadeT * 0.58);
+  if (curThick < 1.2) return headAng;
+
+  const minDx = -10;
+  const maxDx = Math.ceil(R + 3);
+  const maxDy = Math.ceil(R * ySquash + Math.abs(tiltY * R) + 3);
+
+  for (let dy = -maxDy; dy <= maxDy; dy++) {
+    for (let dx = minDx; dx <= maxDx; dx++) {
+      // Khử nghiêng mặt phẳng chém chéo 2.5D (cho đòn Hất Kiếm & Thập Tự Trảm!)
+      const adjDy = (dy - (dx / Math.max(1, R)) * tiltY * R) / ySquash;
+      const r = Math.hypot(dx, adjDy);
+      if (r > R || r < R - curThick - 1) continue;
+
+      const ang = Math.atan2(adjDy, dx);
+      if (ang < minA || ang > maxA) continue;
+
+      // u = 0 ở đuôi vệt chém, u = 1 ở mũi lưỡi kiếm dẫn đầu
+      const u = endAng >= startAng ? (ang - minA) / spanA : (maxA - ang) / spanA;
+      // Độ dày hình lưỡi liềm bán nguyệt: nhọn hoắt ở 2 đầu, phình dày uy lực ở bụng cung chém!
+      const localThick = curThick * Math.sin(Math.pow(u, 0.68) * Math.PI);
+      if (localThick < 0.9 || r < R - localThick) continue;
+
+      const gx = Math.floor(cx0 + facing * dx);
+      const gy = Math.floor(cy0 + dy);
+      const checker = ((gx + gy) & 1) === 0;
+
+      // Khi gần tan (fadeT > 0.62) áp dụng hiệu ứng tan biến Caro 16-Bit chuẩn SNES/GBA!
+      if (fadeT > 0.68 && !checker && r < R - 1.6) continue;
+
+      const depthFromEdge = R - r;
+      if (depthFromEdge <= 2.2) {
+        px(gx, gy, 1, 1, edgeCol);
+      } else if (depthFromEdge <= localThick * 0.58) {
+        px(gx, gy, 1, 1, mainCol);
+      } else {
+        // Vùng đuôi kiếm khí trong cùng dither caro 16-bit tạo độ chuyển mượt mà mà vẫn sắc cạnh pixel!
+        if (depthFromEdge <= localThick * 0.82 || checker) {
+          px(gx, gy, 1, 1, wakeCol);
+        }
+      }
+    }
+  }
+
+  return headAng;
+}
+
 function drawVfxEffects() {
   for (let i = vfxEffects.length - 1; i >= 0; i--) {
     const fx = vfxEffects[i];
@@ -1750,23 +1872,97 @@ function drawVfxEffects() {
     if (fx.kind === 'slash_wave') {
       fx.age++;
       const prog = fx.age / fx.maxAge;
-      const sx = fx.x - camX + fx.facing * prog * 16;
+      const sc = fx.scaleMul || 1.0;
+      const sx = fx.x - camX + fx.facing * prog * (fx.step === 3 ? 14 : 9) * sc;
       const sy = fx.y;
-      const rad = (fx.inRage ? 30 : (fx.step === 3 ? 25 : 19)) + prog * 6;
-      const mainCol = fx.inRage ? '#fde047' : (fx.step === 3 ? '#fb7185' : '#38bdf8');
-      const coreCol = '#fffbeb';
 
-      drawRadialGlow(sx, sy, 2, rad + 12, fx.inRage ? 'rgba(253,224,71,0.34)' : 'rgba(56,189,248,0.22)');
+      // Bảng màu Kiếm Quang theo Cảnh Giới & Đòn Combo
+      let edgeCol = '#ffffff';
+      let mainCol = '#38bdf8';
+      let wakeCol = '#0284c7';
+      let glowRgba = 'rgba(56, 189, 248, 0.28)';
 
-      for (let a = -7; a <= 7; a++) {
-        const ang = (a / 7) * 1.15;
-        const pxArc = sx + fx.facing * Math.cos(ang) * rad;
-        const pyArc = sy + Math.sin(ang) * (rad * 0.88);
-        const thick = Math.max(1, 5 - Math.floor(Math.abs(a) * 0.5) - Math.floor(prog * 2));
-        px(pxArc - thick / 2, pyArc - thick / 2, thick + 1, thick, mainCol);
-        if (Math.abs(a) <= 4 && prog < 0.75) {
-          px(pxArc - fx.facing * 2, pyArc, 2, 2, coreCol);
+      if (fx.customMain) {
+        mainCol = fx.customMain;
+        wakeCol = fx.customWake || '#0284c7';
+        glowRgba = 'rgba(247, 226, 164, 0.22)';
+      } else if (fx.inRage || fx.stage >= 3) {
+        edgeCol = '#fffbeb';
+        mainCol = '#fde047';
+        wakeCol = '#ea580c';
+        glowRgba = 'rgba(253, 224, 71, 0.38)';
+      } else if (fx.step === 3) {
+        edgeCol = '#fff1f2';
+        mainCol = '#fb7185';
+        wakeCol = '#be123c';
+        glowRgba = 'rgba(251, 113, 133, 0.34)';
+      } else if (fx.stage === 2) {
+        edgeCol = '#ecfdf5';
+        mainCol = '#34d399';
+        wakeCol = '#047857';
+        glowRgba = 'rgba(52, 211, 153, 0.28)';
+      }
+
+      const baseR = (fx.inRage ? 52 : (fx.step === 3 ? 46 : (fx.step === 2 ? 40 : 38))) * sc;
+      const baseThick = (fx.inRage ? 17 : (fx.step === 3 ? 15 : 12.5)) * sc;
+
+      drawRadialGlow(sx + fx.facing * baseR * 0.45, sy, 3, baseR + 12, glowRgba);
+
+      if (fx.step === 1) {
+        // ĐÒN 1: TRẢM HẠ — Bổ kiếm từ đỉnh đầu (-82°) chém sấp xuống sát đất (+62°)
+        const headAng = drawPixelCrescentSmear(
+          sx, sy, fx.facing, baseR, baseThick, 0.92,
+          -1.44, 1.08, prog, edgeCol, mainCol, wakeCol, 0.08
+        );
+        if (prog <= 0.72) {
+          drawSwingingPixelBlade(sx, sy, fx.facing, headAng, baseR + 4, 0.92, edgeCol, mainCol);
         }
+      } else if (fx.step === 2) {
+        // ĐÒN 2: NGHỊCH THƯỢNG TRẢM — Hất ngược lưỡi kiếm từ dưới đất (+68°) chéo vút lên trời (-76°)
+        const headAng = drawPixelCrescentSmear(
+          sx, sy + 2, fx.facing, baseR, baseThick, 0.76,
+          1.18, -1.32, prog, edgeCol, mainCol, wakeCol, -0.22
+        );
+        if (prog <= 0.72) {
+          drawSwingingPixelBlade(sx, sy + 2, fx.facing, headAng, baseR + 4, 0.76, edgeCol, mainCol);
+        }
+      } else {
+        // ĐÒN 3 (TUYỆT SÁT THẬP TỰ TRẢM): Song Kiếm Bán Nguyệt Đan Chéo Hình Chữ X + Sóng Chấn Động Mặt Đất!
+        const headAng1 = drawPixelCrescentSmear(
+          sx, sy, fx.facing, baseR, baseThick, 0.86,
+          -1.48, 1.16, prog, edgeCol, mainCol, wakeCol, 0.18
+        );
+        drawPixelCrescentSmear(
+          sx + fx.facing * 4, sy + 1, fx.facing, baseR * 0.92, baseThick * 0.72, 0.50,
+          1.15, -1.25, Math.min(1, prog * 1.08), '#fffbeb', '#fde047', mainCol, -0.32
+        );
+        if (prog <= 0.76) {
+          drawSwingingPixelBlade(sx, sy, fx.facing, headAng1, baseR + 6, 0.86, '#fffbeb', '#fde047');
+        }
+        // Vệt sóng kiếm cày xước mặt sàn đá dưới chân
+        const gy = (fx.groundY || (sy + 25)) - 1;
+        const waveW = Math.floor(baseR * (0.5 + prog * 0.75));
+        if (prog < 0.82) {
+          px(sx + (fx.facing > 0 ? 4 : -4 - waveW), gy, waveW, 2, mainCol);
+          px(sx + (fx.facing > 0 ? 8 : -8 - waveW * 0.7), gy, Math.floor(waveW * 0.7), 1, edgeCol);
+        }
+      }
+
+      if (fx.age >= fx.maxAge) vfxEffects.splice(i, 1);
+    } else if (fx.kind === 'hit_slash_spark') {
+      // Vệt Kiếm Chém Trúng Mục Tiêu (Tia sáng X / Chéo sắc lẹm lóe trên thân quái!)
+      fx.age++;
+      const prog = fx.age / fx.maxAge;
+      const sx = fx.x - camX;
+      const sy = fx.y;
+      const len = (fx.isHeavy ? 18 : 13) * (0.45 + prog * 0.75);
+      const thick = prog < 0.45 ? 2.5 : 1.2;
+      const col = prog < 0.35 ? '#ffffff' : fx.color;
+
+      drawRadialGlow(sx, sy, 1, fx.isHeavy ? 22 : 14, 'rgba(255, 251, 235, 0.32)');
+      pxLine(sx - fx.facing * len, sy - len * 0.85, sx + fx.facing * len, sy + len * 0.85, thick, col);
+      if (fx.isHeavy || prog < 0.6) {
+        pxLine(sx - fx.facing * len * 0.8, sy + len * 0.75, sx + fx.facing * len * 0.8, sy - len * 0.75, Math.max(1, thick - 0.8), '#ffffff');
       }
       if (fx.age >= fx.maxAge) vfxEffects.splice(i, 1);
     } else if (fx.kind === 'falling_sword') {
@@ -1860,23 +2056,23 @@ function renderWorld() {
 
   const st = calcHeroStats();
 
-  // 2. Công trình Kiến Trúc Tiên Giới Động Phủ (5 Công Trình Hi-Bit + Quầng Sáng HD-2D)
+  // 2. Công trình Kiến Trúc Tiên Giới Động Phủ (5 Công Trình Pixel 16-Bit + Quầng Sáng HD-2D)
   if (currentZone.type === 'hub') {
     for (const stn of HUB_NPC_STATIONS) {
       const sx = Math.floor(stn.x - camX);
-      if (sx < -85 || sx > GW + 85) continue;
+      if (sx < -110 || sx > GW + 110) continue;
       const hubCanvas = HIBIT.hub[stn.sprite];
       if (!hubCanvas) continue;
-      const hw = hubCanvas.width;
-      const hh = hubCanvas.height;
+      const hw = hubCanvas.logicalW || hubCanvas.width;
+      const hh = hubCanvas.logicalH || hubCanvas.height;
       const isNear = nearStation && nearStation.id === stn.id;
 
       // Quầng sáng linh khí dưới chân công trình
-      drawRadialGlow(sx, stn.y - hh * 0.35, 4, isNear ? 48 : 36, stn.glow || 'rgba(247,226,164,0.22)');
+      drawRadialGlow(sx, stn.y - hh * 0.35, 4, isNear ? 52 : 38, stn.glow || 'rgba(247,226,164,0.22)');
 
       if (isNear) {
-        px(sx - 26, stn.y + 1, 52, 4, 'rgba(247, 226, 164, 0.35)');
-        px(sx - 24, stn.y + 2, 48, 2, '#fde047');
+        px(sx - 30, stn.y + 1, 60, 4, 'rgba(247, 226, 164, 0.35)');
+        px(sx - 28, stn.y + 2, 56, 2, '#fde047');
       }
       ctx.drawImage(hubCanvas, Math.floor(sx - hw / 2) * SCALE, Math.floor(stn.y - hh + 4) * SCALE, hw * SCALE, hh * SCALE);
       cText(stn.label, sx, stn.y - hh - 4, isNear ? '#fde047' : '#f2efe6', isNear ? 13 : 11.5);
@@ -1996,7 +2192,11 @@ function renderWorld() {
 function drawCompanionOnMap(compInfo) {
   const frames = HIBIT.companions[compInfo.id];
   if (!frames) return;
-  const frameObj = frames[Math.floor(tick / 10) % frames.length];
+  let frameIdx = Math.floor(tick / 10) % Math.min(2, frames.length);
+  if (companionActor.slashFxTimer > 0 && frames.length >= 4) {
+    frameIdx = companionActor.slashFxTimer >= 11 ? 2 : 3;
+  }
+  const frameObj = frames[frameIdx % frames.length];
   const sx = Math.floor(companionActor.x - camX);
   const sy = Math.floor(companionActor.y);
   const bob = Math.floor(Math.sin(tick * 0.14) * 1.5);
@@ -2020,7 +2220,31 @@ function drawHeroOnMap(st) {
   const stageKey = (inRage || st.realm.major.spriteStage >= 3) ? 3 : (st.realm.major.spriteStage === 2 ? 2 : 1);
   const heroFrames = HIBIT.heroes[stageKey] || HIBIT.heroes[1];
   const isMoving = Math.hypot(player.vx, player.vy) > 0.2;
-  const frameIdx = player.slashFxTimer > 0 ? 2 : (isMoving ? (1 + (Math.floor(tick / 9) % 2)) : (Math.floor(tick / 24) % 2));
+
+  // Chọn tư thế Vung Kiếm 3 Đòn Combo sống động:
+  // - Khung 2: Dương kiếm cao lấy đà | Khung 3: Bổ mạnh kiếm xuống | Khung 4: Hất kiếm chéo lên / Đâm kết liễu!
+  let frameIdx = 0;
+  let prevSwingFrameObj = null;
+  if (player.slashFxTimer > 0) {
+    if (heroFrames.length >= 5) {
+      if (player.comboStep === 2) {
+        frameIdx = player.slashFxTimer >= 13 ? 3 : 4;
+        if (player.slashFxTimer >= 8 && player.slashFxTimer <= 13) prevSwingFrameObj = heroFrames[3];
+      } else if (player.comboStep === 3) {
+        frameIdx = player.slashFxTimer >= 13 ? 2 : (player.slashFxTimer >= 6 ? 3 : 4);
+        if (player.slashFxTimer >= 7 && player.slashFxTimer <= 13) prevSwingFrameObj = heroFrames[2];
+      } else {
+        frameIdx = player.slashFxTimer >= 13 ? 2 : 3;
+        if (player.slashFxTimer >= 8 && player.slashFxTimer <= 13) prevSwingFrameObj = heroFrames[2];
+      }
+    } else {
+      frameIdx = 2;
+    }
+  } else if (isMoving) {
+    frameIdx = Math.floor(tick / 8) % 2;
+  } else {
+    frameIdx = Math.floor(tick / 24) % 2;
+  }
   const frameObj = heroFrames[frameIdx % heroFrames.length];
 
   const sc = inRage ? 1.18 : 1.0;
@@ -2052,8 +2276,8 @@ function drawHeroOnMap(st) {
     inRage ? 'rgba(251, 146, 60, 0.16)' : 'rgba(0,0,0,0)'
   );
 
-  // Pháp Luân Hỏa Kim chữ [Z] xoay tròn rực cháy sau lưng khi Biến Hình Hóa Thần!
-  if (inRage) {
+  // Pháp Luân Hỏa Kim chữ [Z] xoay tròn rực cháy sau lưng khi Biến Hình Hóa Thần (bản Gemini hero_3 đã vẽ sẵn Pháp Luân chữ Z!)
+  if (inRage && !HIBIT.geminiLoaded) {
     const wheelR = 23 + Math.sin(tick * 0.15) * 2;
     const wy = sy - 25;
     for (let k = 0; k < 12; k++) {
@@ -2064,27 +2288,38 @@ function drawHeroOnMap(st) {
     }
   }
 
-  // Phi kiếm hộ thể bay lượn quanh người
-  const maxSwords = Math.min(6, st.swordCount);
+  // Phi kiếm hộ thể bay lượn quanh người (giữ thoáng cho tạo hình Pixel 16-Bit mới vốn đã có kiếm trận & thần kiếm!)
+  const maxSwords = HIBIT.geminiLoaded
+    ? (inRage ? 3 : (stageKey === 1 ? Math.min(2, st.swordCount) : 0))
+    : Math.min(6, st.swordCount);
   for (let i = 0; i < maxSwords; i++) {
     const ang = tick * (inRage ? 0.11 : 0.06) + i * ((Math.PI * 2) / Math.max(1, maxSwords));
-    const ox = sx + Math.cos(ang) * (inRage ? 32 : 25) - 2;
-    const oy = sy - 26 + Math.sin(ang) * 10 - 6;
+    const ox = sx + Math.cos(ang) * (inRage ? 35 : 28) - 2;
+    const oy = sy - 28 + Math.sin(ang) * 10 - 6;
     drawMatrix(ctx, SCALE, SPR_SWORD_V, ox, oy, 1.2);
   }
 
-  // Vẽ Sprite Nhân Vật Hi-Bit 32-Bit (Kèm Hit-Flash trắng khi trúng đòn)
+  // Dư ảnh lưỡi kiếm khi đang vung chém tốc độ cao
+  if (prevSwingFrameObj) {
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    const ghostImg = player.facing >= 0 ? prevSwingFrameObj.flashRight : prevSwingFrameObj.flashLeft;
+    ctx.drawImage(ghostImg, Math.floor(sx - sprW / 2 - player.facing * 2) * SCALE, Math.floor(sy - sprH + 2) * SCALE, sprW * SCALE, sprH * SCALE);
+    ctx.restore();
+  }
+
+  // Vẽ Sprite Nhân Vật Pixel 16-Bit (Kèm Hit-Flash trắng khi trúng đòn)
   const flash = player.hurtTimer > 3;
   const heroImg = player.facing >= 0
     ? (flash ? frameObj.flashRight : frameObj.right)
     : (flash ? frameObj.flashLeft : frameObj.left);
   ctx.drawImage(heroImg, Math.floor(sx - sprW / 2) * SCALE, Math.floor(sy - sprH + 2 + bob) * SCALE, sprW * SCALE, sprH * SCALE);
 
-  // Linh Thú Hi-Bit bay hộ chủ
+  // Linh Thú Pixel 16-Bit bay hộ chủ
   if (st.petInfo && HIBIT.pets[st.petInfo.id]) {
     const petPack = HIBIT.pets[st.petInfo.id];
-    const pxPet = Math.floor(sx - player.facing * 28);
-    const pyPet = Math.floor(sy - 38 + Math.sin(tick * 0.12) * 3);
+    const pxPet = Math.floor(sx - player.facing * 32);
+    const pyPet = Math.floor(sy - petPack.h - 14 + Math.sin(tick * 0.12) * 3);
     const petImg = player.facing >= 0 ? petPack.right : petPack.left;
     ctx.drawImage(petImg, Math.floor(pxPet - petPack.w / 2) * SCALE, pyPet * SCALE, petPack.w * SCALE, petPack.h * SCALE);
   }
@@ -2113,11 +2348,15 @@ function drawMonsterOnMap(m) {
     : (HIBIT.monsters[m.spriteKey] || HIBIT.monsters.wolf);
   if (!frames) return;
 
-  const animIdx = Math.floor((tick + Math.floor(m.x)) / 13) % frames.length;
+  let animIdx = Math.floor((tick + Math.floor(m.x)) / 13) % Math.min(2, frames.length);
+  if (m.slashFxTimer > 0 && frames.length >= 4) {
+    animIdx = m.slashFxTimer >= 12 ? 2 : 3;
+  }
   const frameObj = frames[animIdx];
   const sc = m.scale || 1.0;
   const sprW = Math.round(frameObj.w * sc);
   const sprH = Math.round(frameObj.h * sc);
+  const yOff = Math.round((frameObj.yOffset || 0) * sc);
   const stepBob = m.stunTimer > 0 ? 0 : (animIdx % 2) * 1.5;
 
   // Tàn ảnh lướt kiếm của Cao Thủ Lôi Đài
@@ -2126,15 +2365,15 @@ function drawMonsterOnMap(m) {
     for (const ai of m.afterimages) {
       ctx.globalAlpha = Math.min(0.35, ai.life * 0.04);
       const aiImg = m.facing >= 0 ? frameObj.flashRight : frameObj.flashLeft;
-      ctx.drawImage(aiImg, Math.floor(ai.x - camX - sprW / 2) * SCALE, Math.floor(ai.y - sprH + 2) * SCALE, sprW * SCALE, sprH * SCALE);
+      ctx.drawImage(aiImg, Math.floor(ai.x - camX - sprW / 2) * SCALE, Math.floor(ai.y - sprH + 2 + yOff) * SCALE, sprW * SCALE, sprH * SCALE);
     }
     ctx.restore();
   }
 
   // Bóng đổ & Hào quang Boss / Cao Thủ Lôi Đài
-  px(sx - Math.floor(sprW * 0.36), m.y - 2, Math.floor(sprW * 0.72), 4, 'rgba(5, 5, 10, 0.78)');
+  px(sx - Math.floor(sprW * 0.34), m.y - 2, Math.floor(sprW * 0.68), 4, 'rgba(5, 5, 10, 0.78)');
   if (m.isBoss) {
-    drawRadialGlow(sx, m.y - sprH * 0.45, 4, Math.max(34, sprW * 0.65), m.isRival ? 'rgba(251, 113, 133, 0.25)' : 'rgba(225, 29, 72, 0.26)');
+    drawRadialGlow(sx, m.y - sprH * 0.45 + yOff, 4, Math.max(34, sprW * 0.62), m.isRival ? 'rgba(251, 113, 133, 0.25)' : 'rgba(225, 29, 72, 0.26)');
   }
 
   // Hit-Flash trắng chuẩn Arcade khi bị chém trúng!
@@ -2143,21 +2382,22 @@ function drawMonsterOnMap(m) {
     ? (flash ? frameObj.flashRight : frameObj.right)
     : (flash ? frameObj.flashLeft : frameObj.left);
 
-  ctx.drawImage(mobImg, Math.floor(sx - sprW / 2) * SCALE, Math.floor(m.y - sprH + 3 + stepBob) * SCALE, sprW * SCALE, sprH * SCALE);
+  ctx.drawImage(mobImg, Math.floor(sx - sprW / 2) * SCALE, Math.floor(m.y - sprH + 3 + stepBob + yOff) * SCALE, sprW * SCALE, sprH * SCALE);
 
   // Thanh máu Quái / Boss sắc nét
+  const barTopY = Math.max(18, m.y - sprH - 7 + yOff);
   const barW = m.isBoss ? 58 : 30;
-  px(sx - barW / 2, m.y - sprH - 8, barW, 5, '#06060a');
-  px(sx - barW / 2 + 1, m.y - sprH - 7, barW - 2, 3, '#1f1218');
+  px(sx - barW / 2, barTopY, barW, 5, '#06060a');
+  px(sx - barW / 2 + 1, barTopY + 1, barW - 2, 3, '#1f1218');
   const pct = Math.max(0, m.hp / Math.max(1, m.maxHp));
-  px(sx - barW / 2 + 1, m.y - sprH - 7, Math.ceil((barW - 2) * pct), 3, m.isBoss ? '#fb7185' : '#e11d48');
+  px(sx - barW / 2 + 1, barTopY + 1, Math.ceil((barW - 2) * pct), 3, m.isBoss ? '#fb7185' : '#e11d48');
 
   if (m.stunTimer > 0) {
-    cText('⚡ CHOÁNG', sx, m.y - sprH - 15, '#e9d5ff', 11);
+    cText('⚡ CHOÁNG', sx, barTopY - 7, '#e9d5ff', 11);
   } else if (m.isRival) {
-    cText(`${m.name}`, sx, m.y - sprH - 15, m.titleColor || '#fda4af', 12);
+    cText(`${m.name}`, sx, barTopY - 7, m.titleColor || '#fda4af', 12);
   } else if (m.isBoss) {
-    cText(m.name, sx, m.y - sprH - 15, '#fde047', 12.5);
+    cText(m.name, sx, barTopY - 7, '#fde047', 12.5);
   }
 }
 
@@ -2375,6 +2615,16 @@ function refreshHUD() {
 
   const verEl = document.getElementById('lbl-ver-badge');
   if (verEl) verEl.textContent = 'v' + WEB_VERSION;
+
+  const heroAv = document.getElementById('hud-hero-avatar');
+  if (heroAv && HIBIT.geminiLoaded) {
+    const stg = (player.rageTimer > 0 || st.realm.major.spriteStage >= 3) ? 3 : (st.realm.major.spriteStage === 2 ? 2 : 1);
+    const avUrl = getHiBitPortraitUrl('hero', stg);
+    if (avUrl && heroAv.getAttribute('data-stage') !== String(stg)) {
+      heroAv.src = avUrl;
+      heroAv.setAttribute('data-stage', String(stg));
+    }
+  }
 
   const autoBtn = document.getElementById('btn-autopilot');
   autoBtn.textContent = state.autoPilot ? '🤖 Tự đánh: BẬT' : '🤖 Tự đánh: TẮT';
@@ -2775,31 +3025,43 @@ function openHeroModal(viewMode = 'main') {
         dctx.fillStyle = '#d4b06a';
         dctx.fillRect(28, 143, 80, 3);
 
-        // Phi kiếm hộ thể xoay quanh nhân vật
+        // Phi kiếm hộ thể xoay quanh nhân vật (khi ở cấp 1 hoặc bản dự phòng)
         const stageKey = st.realm.major.spriteStage >= 3 ? 3 : (st.realm.major.spriteStage === 2 ? 2 : 1);
-        const heroPack = (HIBIT.heroes[stageKey] || HIBIT.heroes[1])[Math.floor(dTick / 26) % 2];
-        const maxSw = Math.min(6, st.swordCount);
+        const heroPack = (HIBIT.heroes[stageKey] || HIBIT.heroes[1])[Math.floor(dTick / 28) % 2];
+        const maxSw = (HIBIT.geminiLoaded && stageKey >= 2) ? 0 : Math.min(4, st.swordCount);
         for (let i = 0; i < maxSw; i++) {
           const ang = dTick * 0.045 + i * ((Math.PI * 2) / Math.max(1, maxSw));
-          const sx = 66 + Math.cos(ang) * 44;
-          const sy = 76 + Math.sin(ang) * 14;
+          const sx = 68 + Math.cos(ang) * 46;
+          const sy = 78 + Math.sin(ang) * 14;
           dctx.fillStyle = '#fde047';
           dctx.fillRect(Math.round(sx) - 2, Math.round(sy) - 10, 4, 16);
           dctx.fillStyle = '#ffffff';
           dctx.fillRect(Math.round(sx) - 1, Math.round(sy) - 9, 2, 13);
         }
 
-        // Vẽ Nhân vật Hi-Bit phóng nguyên 2.5x sắc nét ở trung tâm
+        // Vẽ Nhân vật Pixel 16-Bit giữ đúng tỷ lệ chuẩn ở trung tâm bệ đá
         const bob = Math.round(Math.sin(dTick * 0.08) * 2);
         if (heroPack && heroPack.right) {
-          dctx.drawImage(heroPack.right, 18, 26 + bob, 100, 120);
+          const aspect = heroPack.right.width / Math.max(1, heroPack.right.height);
+          let dh = 126;
+          let dw = Math.round(dh * aspect);
+          if (dw > 128) {
+            dw = 128;
+            dh = Math.round(dw / aspect);
+          }
+          const dx = Math.round((dollCv.width - dw) / 2);
+          const dy = 145 - dh + bob;
+          dctx.drawImage(heroPack.right, dx, dy, dw, dh);
         }
 
-        // Vẽ Linh Thú đang bay theo (nếu có)
+        // Vẽ Linh Thú đang bay theo (nếu có) giữ đúng tỷ lệ
         if (st.petInfo && HIBIT.pets[st.petInfo.id]) {
           const petP = HIBIT.pets[st.petInfo.id];
-          const py = 26 + Math.round(Math.sin(dTick * 0.11) * 3);
-          dctx.drawImage(petP.right, 90, py, 42, 38);
+          const pAspect = petP.right.width / Math.max(1, petP.right.height);
+          const ph = 38;
+          const pw = Math.min(48, Math.round(ph * pAspect));
+          const py = 14 + Math.round(Math.sin(dTick * 0.11) * 3);
+          dctx.drawImage(petP.right, dollCv.width - pw - 4, py, pw, ph);
         }
 
         heroDollAnimId = requestAnimationFrame(drawDoll);
@@ -3515,8 +3777,16 @@ function openSectModal() {
       `;
     }).join('');
 
+    const elderUrl = getHiBitPortraitUrl('npc', 'elder');
     body.innerHTML = `
       <div class="space-y-3">
+        ${elderUrl ? `
+          <div class="pixel-slot p-2.5 flex items-center gap-3 border-[#d4b06a]">
+            <img src="${elderUrl}" class="w-12 h-12 object-contain border border-[#8a682d] bg-[#090910] p-1 shrink-0" />
+            <div class="text-xs text-[#e4e4e7]">
+              <b class="text-[#f7e2a4]">Thanh Vân Chưởng Môn:</b> “Đạo hữu chọn một trong Tam Đại Tông Môn để thọ nhận tâm pháp hộ tông và lĩnh bổng lộc Linh Thạch, Tiên Ngọc định kỳ!”
+            </div>
+          </div>` : ''}
         ${state.sectId ? `
           <div class="pixel-slot p-2.5 flex items-center justify-between border-[#34d399]">
             <span class="text-xs text-[#6ee7b7] font-bold">🎁 Bổng lộc Tông Môn dành cho đệ tử (Nhận mỗi 60 giây):</span>
@@ -3560,12 +3830,16 @@ function openQuestGiftModal() {
       `;
     }).join('');
 
+    const elderUrl = getHiBitPortraitUrl('npc', 'elder');
     body.innerHTML = `
       <div class="space-y-3">
         <div class="pixel-slot p-3 flex flex-wrap items-center justify-between gap-2 border-[#d4b06a]">
-          <div>
-            <div class="text-xs font-black text-[#f7e2a4]">🎁 NHẬP MÃ QUÀ TẶNG (GIFTCODE):</div>
-            <div class="text-[11px] text-[#a1a1aa]">Mã tân thủ shop: <b class="text-[#6ee7b7]">ZELDAPHONE</b> • <b class="text-[#6ee7b7]">CUUTHIEN999</b> • <b class="text-[#6ee7b7]">KIMDAN888</b></div>
+          <div class="flex items-center gap-2.5">
+            ${elderUrl ? `<img src="${elderUrl}" class="w-11 h-11 object-contain border border-[#8a682d] bg-[#090910] p-1 shrink-0" />` : ''}
+            <div>
+              <div class="text-xs font-black text-[#f7e2a4]">🎁 NHẬP MÃ QUÀ TẶNG (GIFTCODE):</div>
+              <div class="text-[11px] text-[#a1a1aa]">Mã tân thủ shop: <b class="text-[#6ee7b7]">ZELDAPHONE</b> • <b class="text-[#6ee7b7]">CUUTHIEN999</b> • <b class="text-[#6ee7b7]">KIMDAN888</b></div>
+            </div>
           </div>
           <div class="flex gap-1.5">
             <input id="code-in" type="text" placeholder="Nhập mã code..." class="bg-[#08080b] border-2 border-[#8a682d] px-2.5 py-1 text-xs text-white uppercase w-40" />
@@ -3605,11 +3879,12 @@ function openSettingsAndUpdateModal() {
   openModal('⚙ CÀI ĐẶT • ÂM THANH & TỰ ĐỘNG CẬP NHẬT', (body) => {
     body.innerHTML = `
       <div class="space-y-3">
-        <!-- Khối Tự Động Cập Nhật chuẩn ZELDA PHONE -->
+        <!-- Khối Logo & Tự Động Cập Nhật chuẩn ZELDA PHONE -->
         <div class="pixel-slot p-3.5 space-y-2.5 border-[#d4b06a]">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2.5">
-              <img src="${getPixelIconDataUrl('relic_z', 3)}" class="w-10 h-10 border border-[#f7e2a4] bg-[#14110b] p-1" />
+          <div class="flex flex-wrap items-center justify-between gap-2.5">
+            <div class="flex items-center gap-3">
+              <img src="./icon.png" alt="Icon" class="w-12 h-12 border border-[#f7e2a4] bg-[#0b0b0d] object-contain shrink-0" />
+              <img src="./assets/game-logo.png" alt="Cửu Thiên Pixel" class="h-12 w-auto object-contain hidden sm:block shrink-0" />
               <div>
                 <div class="text-sm font-black text-[#f7e2a4]">Cửu Thiên Pixel • Bản v${WEB_VERSION}</div>
                 <div class="text-[11px] text-[#6ee7b7]">Kênh tự cập nhật ZELDA PHONE • ${appInfo.lastCheckText}</div>
@@ -3799,12 +4074,31 @@ function bindUI() {
   document.getElementById('modal-overlay').addEventListener('click', (e) => {
     if (e.target.id === 'modal-overlay' && e.currentTarget.dataset.locked !== '1') closeModal();
   });
+
+  // Màn hình Logo Khai Mở Tiên Giới: chạm 1 cái vào ngay hoặc tự mở nhẹ nhàng sau 1.45s
+  const introEl = document.getElementById('intro-splash');
+  if (introEl) {
+    let dismissed = false;
+    const hideIntro = () => {
+      if (dismissed) return;
+      dismissed = true;
+      introEl.classList.add('opacity-0', 'pointer-events-none');
+      setTimeout(() => introEl.classList.add('hidden'), 520);
+    };
+    introEl.addEventListener('pointerdown', () => { sfx.init(); hideIntro(); });
+    setTimeout(hideIntro, 1500);
+  }
 }
 
 populateStaticIcons();
 bindUI();
 enterHub(true);
 refreshHUD();
+
+// Nạp trọn bộ 26 Sprite Pixel Art 16-Bit mới từ Gemini (tách nền trong suốt 151KB siêu nhẹ)
+loadGeminiPixelSprites(() => {
+  refreshHUD();
+});
 
 // Khởi động hệ thống Tự Động Cập Nhật trong game chuẩn ZELDA PHONE
 initAutoUpdater({

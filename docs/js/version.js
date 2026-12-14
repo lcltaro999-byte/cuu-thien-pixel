@@ -1,8 +1,7 @@
 // Do tools/release.mjs tự động cập nhật mỗi lần phát hành bản mới.
-export const WEB_VERSION = '1.0.1';
+export const WEB_VERSION = '1.1.0';
 export const NOTES = [
-  'Căn chỉnh giao diện đối xứng tâm màn hình điện thoại xoay ngang, tự chừa đều lề tai thỏ camera 2 bên.',
-  'Sửa triệt để cụm 7 nút Kỹ năng góc phải dưới, tự động xoay hướng về quái gần nhất khi tung chiêu.',
-  'Thiết kế lại bảng Nhân Vật chuẩn RPG: Bệ nhân vật sống động 6 ô trang bị quanh người, Lưới túi đồ 6x6 & Mặc Nhanh Đồ Mạnh 1 chạm.',
-  'Đồ họa Hi-Bit 32-Bit & ánh sáng HD-2D cùng khóa xung nhịp 60Hz đằm mượt.'
+  "Diện mạo mới: Bộ Logo chữ & Biểu tượng App Icon Vạn Kiếm Pháp Luân [Z] chuẩn Pixel 16-Bit.",
+  "Nâng cấp toàn diện 26 tạo hình Pixel Art 16-Bit: 3 cấp Nhân Vật Chính, Trưởng Lão, 3 Đạo Lữ, 5 Linh Thú bay, 6 Yêu Thú & Đại Boss Hắc Long, 5 công trình Động Phủ.",
+  "Bổ sung động tác vung kiếm thật và Kiếm Quang Bán Nguyệt 16-Bit 3 đòn combo + tia chém trúng mục tiêu."
 ];

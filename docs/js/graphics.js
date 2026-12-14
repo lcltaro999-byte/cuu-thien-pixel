@@ -107,11 +107,12 @@ function makeFlippedCanvas(srcCanvas) {
   return c;
 }
 
-function packSprite(canvasEl) {
+function packSprite(canvasEl, logicalW = null, logicalH = null, extra = {}) {
   const flipped = makeFlippedCanvas(canvasEl);
   return {
-    w: canvasEl.width,
-    h: canvasEl.height,
+    w: logicalW || canvasEl.width,
+    h: logicalH || canvasEl.height,
+    yOffset: extra.yOffset || 0,
     right: canvasEl,
     left: flipped,
     flashRight: makeWhiteFlashCanvas(canvasEl),
@@ -861,8 +862,12 @@ function bakeHubStructure(kind) {
 // ============================================================================
 export const HIBIT = {
   ready: false,
+  geminiLoaded: false,
+  geminiLoading: false,
+  version: 1,
   heroes: {},
   companions: {},
+  npcElder: null,
   monsters: {},
   rivals: {},
   pets: {},
@@ -911,6 +916,251 @@ export function initHiBitGraphics() {
   }
 
   HIBIT.ready = true;
+}
+
+// ============================================================================
+// BỘ NẠP & KẾT XUẤT 26 SPRITE PIXEL ART 16-BIT GEMINI TÁCH NỀN TRONG SUỐT
+// (Tự động canh tâm chân nhân vật, tạo khung chuyển động thở/bước/vỗ cánh/xuất kiếm
+//  và tạo sẵn Hit-Flash trắng + Lật hướng 60FPS không nhòe pixel!)
+// ============================================================================
+const CANVAS_SCALE = 3;
+
+function loadSpriteImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Failed to load sprite: ' + url));
+    img.src = url;
+  });
+}
+
+function bakeGeminiActorFrames(img, opts = {}) {
+  const logicalH = opts.logicalH || 52;
+  const leftPadRatio = opts.leftPadRatio || 0;
+  const rightPadRatio = opts.rightPadRatio || 0;
+  const flying = Boolean(opts.flying);
+  const yOffset = opts.yOffset || 0;
+  const framesCount = opts.framesCount || 3;
+  const swordSwinger = Boolean(opts.swordSwinger);
+
+  const drawH = Math.round(logicalH * CANVAS_SCALE);
+  const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+  const drawW = Math.max(12, Math.round(drawH * aspect));
+  const padL = Math.round(drawW * leftPadRatio);
+  const padR = Math.round(drawW * (rightPadRatio || (swordSwinger ? 0.22 : 0)));
+  const marginX = 9;
+  const topPad = 9;
+
+  const cw = drawW + padL + padR + marginX * 2;
+  const ch = drawH + topPad;
+  // Tâm nhân vật (sx) luôn khóa đúng trục thân giữa (baseX + drawW * 0.44) để khi vung kiếm dài ra trước không bị lệch chân!
+  const outLogicalW = Math.round(cw / CANVAS_SCALE);
+  const outLogicalH = Math.round(ch / CANVAS_SCALE);
+  const baseX = Math.round(cw * 0.5 - drawW * (swordSwinger ? 0.42 : 0.5));
+
+  const srcW = img.naturalWidth;
+  const srcH = img.naturalHeight;
+  const splitSrcY = Math.round(srcH * 0.70);
+  const splitDstH = Math.round(drawH * 0.70);
+  // Khớp xoay thắt lưng có phần chồng mí (58%..72%) để xoay thân trên + kiếm mà chân vẫn bám vững trên sàn đá!
+  const legStartSrcY = Math.round(srcH * 0.58);
+  const legStartDstY = Math.round(drawH * 0.58);
+  const torsoEndSrcY = Math.round(srcH * 0.70);
+  const torsoEndDstH = Math.round(drawH * 0.70);
+  const pivotLocalX = Math.round(drawW * 0.42);
+  const pivotLocalY = Math.round(drawH * 0.64);
+
+  const drawSwungPose = (cx, stepForwardPx, torsoDropPx, angleDeg) => {
+    cx.imageSmoothingEnabled = false;
+    // 1. Vẽ phần chân & hạ y bám sàn bước tấn công về phía trước
+    cx.drawImage(
+      img,
+      0, legStartSrcY, srcW, srcH - legStartSrcY,
+      baseX + stepForwardPx, topPad + legStartDstY, drawW, drawH - legStartDstY
+    );
+    // 2. Xoay phần thân trên + tay + thanh kiếm quanh trục thắt lưng (giữ nguyên pixel sắc cạnh 100%)
+    cx.save();
+    cx.imageSmoothingEnabled = false;
+    const px0 = baseX + stepForwardPx + pivotLocalX;
+    const py0 = topPad + torsoDropPx + pivotLocalY;
+    cx.translate(px0, py0);
+    cx.rotate((angleDeg * Math.PI) / 180);
+    cx.drawImage(
+      img,
+      0, 0, srcW, torsoEndSrcY,
+      -pivotLocalX, -pivotLocalY, drawW, torsoEndDstH
+    );
+    cx.restore();
+  };
+
+  const frames = [];
+
+  // Khung 0: Tư thế đứng chuẩn sắc nét
+  {
+    const { c, cx } = makeCanvas(cw, ch);
+    cx.drawImage(img, baseX, topPad, drawW, drawH);
+    frames.push(packSprite(c, outLogicalW, outLogicalH, { yOffset }));
+  }
+
+  // Khung 1: Chuyển động bước chân / hít thở / vỗ cánh 16-Bit
+  {
+    const { c, cx } = makeCanvas(cw, ch);
+    if (flying) {
+      cx.drawImage(img, baseX - 2, Math.max(0, topPad - 4), drawW + 4, drawH - 2);
+    } else {
+      cx.drawImage(
+        img,
+        0, splitSrcY, srcW, srcH - splitSrcY,
+        baseX + 3, topPad + splitDstH, drawW, drawH - splitDstH
+      );
+      cx.drawImage(
+        img,
+        0, 0, srcW, splitSrcY,
+        baseX + 1, topPad + 3, drawW, splitDstH
+      );
+    }
+    frames.push(packSprite(c, outLogicalW, outLogicalH, { yOffset }));
+  }
+
+  if (swordSwinger) {
+    // Khung 2: Dương cao thanh kiếm lấy đà bổ xuống (Wind-up Overhead)
+    {
+      const { c, cx } = makeCanvas(cw, ch);
+      drawSwungPose(cx, -2, -2, -13);
+      frames.push(packSprite(c, outLogicalW, outLogicalH, { yOffset }));
+    }
+    // Khung 3: Bổ mạnh thanh kiếm từ trên cao chém sấp xuống (Downward Cleave)
+    {
+      const { c, cx } = makeCanvas(cw, ch);
+      drawSwungPose(cx, 7, 3, 33);
+      frames.push(packSprite(c, outLogicalW, outLogicalH, { yOffset }));
+    }
+    // Khung 4: Bước tấn dài hất ngược thanh kiếm chéo lên / đâm kiếm (Upward Slash & Finisher Lunge)
+    {
+      const { c, cx } = makeCanvas(cw, ch);
+      drawSwungPose(cx, 11, 1, 14);
+      frames.push(packSprite(c, outLogicalW, outLogicalH, { yOffset }));
+    }
+  } else if (framesCount >= 3) {
+    // Khung 2: Quái vật / thú chồm người lao tới tấn công
+    const { c, cx } = makeCanvas(cw, ch);
+    if (flying) {
+      cx.drawImage(img, baseX + 6, topPad + 2, drawW, drawH);
+    } else {
+      cx.drawImage(
+        img,
+        0, splitSrcY, srcW, srcH - splitSrcY,
+        baseX + 4, topPad + splitDstH, drawW, drawH - splitDstH
+      );
+      cx.drawImage(
+        img,
+        0, 0, srcW, splitSrcY,
+        baseX + 8, topPad + 2, drawW, splitDstH
+      );
+    }
+    frames.push(packSprite(c, outLogicalW, outLogicalH, { yOffset }));
+  }
+
+  return frames;
+}
+
+function bakeGeminiSinglePack(img, logicalH) {
+  const drawH = Math.round(logicalH * CANVAS_SCALE);
+  const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+  const drawW = Math.max(12, Math.round(drawH * aspect));
+  const { c, cx } = makeCanvas(drawW, drawH);
+  cx.drawImage(img, 0, 0, drawW, drawH);
+  return packSprite(c, Math.round(drawW / CANVAS_SCALE), logicalH);
+}
+
+function bakeGeminiHubCanvas(img, logicalH, elderImg = null) {
+  const drawH = Math.round(logicalH * CANVAS_SCALE);
+  const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+  const drawW = Math.max(24, Math.round(drawH * aspect));
+  const { c, cx } = makeCanvas(drawW, drawH);
+  cx.drawImage(img, 0, 0, drawW, drawH);
+
+  // Ghép Trưởng Lão Bạch Phát cầm Trượng Rồng đứng trước bậc thềm Thanh Vân Tiên Các!
+  if (elderImg) {
+    const elderH = Math.round(38 * CANVAS_SCALE);
+    const elderW = Math.round(elderH * (elderImg.naturalWidth / Math.max(1, elderImg.naturalHeight)));
+    const ex = Math.round(drawW * 0.54);
+    const ey = drawH - elderH - 2;
+    cx.drawImage(elderImg, ex, ey, elderW, elderH);
+  }
+
+  c.logicalW = Math.round(drawW / CANVAS_SCALE);
+  c.logicalH = logicalH;
+  return c;
+}
+
+export async function loadGeminiPixelSprites(onReady) {
+  initHiBitGraphics();
+  if (HIBIT.geminiLoaded || HIBIT.geminiLoading) return;
+  HIBIT.geminiLoading = true;
+
+  const SPRITE_FILES = [
+    'hero_1', 'hero_2', 'hero_3',
+    'npc_elder',
+    'comp_ice_fairy', 'comp_golden_monk', 'comp_alchemist_girl',
+    'rival_crimson', 'rival_thunder', 'rival_sovereign',
+    'mob_wolf', 'mob_bat', 'mob_snake', 'mob_golem', 'mob_qilin', 'boss_dragon',
+    'pet_turtle', 'pet_tiger', 'pet_phoenix', 'pet_fox', 'pet_z_qilin',
+    'hub_trib_altar', 'hub_furnace_big', 'hub_duel_statue', 'hub_sect_pavilion', 'hub_portal_gate'
+  ];
+
+  try {
+    const entries = await Promise.all(
+      SPRITE_FILES.map(async (key) => [key, await loadSpriteImage(`./assets/sprites/${key}.png`)])
+    );
+    const imgs = Object.fromEntries(entries);
+
+    // 1. 3 Cấp Tiến Hóa Nhân Vật Chính (Tích hợp đủ 5 khung: Đứng, Chạy, Dương Kiếm, Bổ Kiếm Chém Xuống, Hất Kiếm Lên!)
+    HIBIT.heroes[1] = bakeGeminiActorFrames(imgs.hero_1, { logicalH: 54, leftPadRatio: 0.18, swordSwinger: true });
+    HIBIT.heroes[2] = bakeGeminiActorFrames(imgs.hero_2, { logicalH: 60, leftPadRatio: 0.10, swordSwinger: true });
+    HIBIT.heroes[3] = bakeGeminiActorFrames(imgs.hero_3, { logicalH: 62, leftPadRatio: 0.12, swordSwinger: true });
+
+    // 2. Trưởng Lão & 3 Đạo Lữ Tổ Đội
+    HIBIT.npcElder = bakeGeminiSinglePack(imgs.npc_elder, 52);
+    HIBIT.companions.ice_fairy = bakeGeminiActorFrames(imgs.comp_ice_fairy, { logicalH: 48, leftPadRatio: 0.10, swordSwinger: true });
+    HIBIT.companions.golden_monk = bakeGeminiActorFrames(imgs.comp_golden_monk, { logicalH: 50, leftPadRatio: 0, swordSwinger: true });
+    HIBIT.companions.alchemist_girl = bakeGeminiActorFrames(imgs.comp_alchemist_girl, { logicalH: 47, leftPadRatio: 0, framesCount: 2 });
+
+    // 3. 3 Cao Thủ Lôi Đài Đấu Pháp 1v1
+    HIBIT.rivals.rival_crimson = bakeGeminiActorFrames(imgs.rival_crimson, { logicalH: 56, leftPadRatio: 0.12, swordSwinger: true });
+    HIBIT.rivals.rival_thunder = bakeGeminiActorFrames(imgs.rival_thunder, { logicalH: 52, leftPadRatio: 0, swordSwinger: true });
+    HIBIT.rivals.rival_sovereign = bakeGeminiActorFrames(imgs.rival_sovereign, { logicalH: 54, leftPadRatio: 0, swordSwinger: true });
+
+    // 4. 5 Yêu Thú Bí Cảnh & Đại Boss Hắc Long Ma Tôn
+    HIBIT.monsters.wolf = bakeGeminiActorFrames(imgs.mob_wolf, { logicalH: 40, framesCount: 3 });
+    HIBIT.monsters.bat = bakeGeminiActorFrames(imgs.mob_bat, { logicalH: 38, flying: true, yOffset: -7, framesCount: 3 });
+    HIBIT.monsters.snake = bakeGeminiActorFrames(imgs.mob_snake, { logicalH: 50, framesCount: 3 });
+    HIBIT.monsters.golem = bakeGeminiActorFrames(imgs.mob_golem, { logicalH: 58, framesCount: 3 });
+    HIBIT.monsters.qilin_demon = bakeGeminiActorFrames(imgs.mob_qilin, { logicalH: 56, framesCount: 3 });
+    HIBIT.monsters.dragon = bakeGeminiActorFrames(imgs.boss_dragon, { logicalH: 96, flying: true, yOffset: -3, framesCount: 3 });
+
+    // 5. 5 Linh Thú Bay Hộ Chủ
+    HIBIT.pets.turtle = bakeGeminiSinglePack(imgs.pet_turtle, 25);
+    HIBIT.pets.tiger = bakeGeminiSinglePack(imgs.pet_tiger, 25);
+    HIBIT.pets.phoenix = bakeGeminiSinglePack(imgs.pet_phoenix, 32);
+    HIBIT.pets.fox = bakeGeminiSinglePack(imgs.pet_fox, 31);
+    HIBIT.pets.z_qilin = bakeGeminiSinglePack(imgs.pet_z_qilin, 33);
+
+    // 6. 5 Công Trình Kiến Trúc Động Phủ (Kèm Trưởng Lão đứng trước Thanh Vân Tiên Các!)
+    HIBIT.hub.trib_altar = bakeGeminiHubCanvas(imgs.hub_trib_altar, 74);
+    HIBIT.hub.furnace_big = bakeGeminiHubCanvas(imgs.hub_furnace_big, 74);
+    HIBIT.hub.duel_arena_statue = bakeGeminiHubCanvas(imgs.hub_duel_statue, 78);
+    HIBIT.hub.elder_npc = bakeGeminiHubCanvas(imgs.hub_sect_pavilion, 70, imgs.npc_elder);
+    HIBIT.hub.portal_gate = bakeGeminiHubCanvas(imgs.hub_portal_gate, 74);
+
+    HIBIT.geminiLoaded = true;
+    HIBIT.version++;
+    if (typeof onReady === 'function') onReady();
+  } catch (err) {
+    console.warn('Giữ bộ sprite dự phòng do chưa nạp được PNG:', err);
+  } finally {
+    HIBIT.geminiLoading = false;
+  }
 }
 
 // ============================================================================
